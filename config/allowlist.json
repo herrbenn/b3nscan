@@ -1,0 +1,73 @@
+{
+  "_hinweis": "trustedPublishers: Organisationsname (O=) aus dem Signaturzertifikat; gueltig signierte Dateien dieser Herausgeber erhalten -40 Punkte (nicht fuer LOLBins wie powershell.exe, rundll32.exe). entries: alle angegebenen Kriterien muessen passen (check = Pruefung, name = exakter Name, pathRegex/commandLineRegex/titleRegex = .NET-Regex, signer = gueltige Signatur dieses Herausgebers, sha256). Ein Treffer setzt den Score auf 0 - ausser der Fund hat Bezug zur gemeldeten Datei. Eintraege moeglichst eng fassen (Pfad UND Signatur), sonst kann Malware sie ausnutzen.",
+  "trustedPublishers": [
+    "Microsoft Corporation",
+    "Microsoft Windows",
+    "Google LLC",
+    "Mozilla Corporation",
+    "Adobe Inc.",
+    "Adobe Systems Incorporated",
+    "Oracle America, Inc.",
+    "Intel Corporation",
+    "NVIDIA Corporation",
+    "Advanced Micro Devices, Inc.",
+    "Realtek Semiconductor Corp.",
+    "Dell Inc",
+    "HP Inc.",
+    "Lenovo",
+    "Apple Inc.",
+    "Cisco Systems, Inc.",
+    "Citrix Systems, Inc.",
+    "VMware, Inc.",
+    "Zoom Video Communications, Inc.",
+    "Dropbox, Inc",
+    "Brave Software, Inc.",
+    "Vivaldi Technologies AS",
+    "Logitech Inc",
+    "Synaptics Incorporated",
+    "Sophos Ltd",
+    "ESET, spol. s r.o."
+  ],
+  "entries": [
+    {
+      "check": "RunKey",
+      "name": "SecurityHealth",
+      "pathRegex": "(?i)^[a-z]:\\\\windows\\\\system32\\\\securityhealthsystray\\.exe$",
+      "signer": "Microsoft Corporation",
+      "comment": "Windows-Sicherheit (Infobereichssymbol)"
+    },
+    {
+      "check": "WMI",
+      "name": "SCM Event Log Consumer",
+      "comment": "Windows-Standard: Dienststeuerungs-Manager schreibt per WMI ins Ereignisprotokoll"
+    },
+    {
+      "check": "WmiEvent5861",
+      "titleRegex": "SCM Event Log Consumer",
+      "comment": "Registrierung des Windows-Standard-Consumers"
+    },
+    {
+      "check": "WMI",
+      "name": "BVTConsumer",
+      "commandLineRegex": "(?i)^cscript\\s+KernCap\\.vbs$",
+      "comment": "Windows-Standard (aeltere Versionen): Build Verification Test"
+    },
+    {
+      "check": "PSHistory",
+      "commandLineRegex": "(?i)^\\s*(irm|iwr|invoke-restmethod|invoke-webrequest)\\s+(-useb\\s+)?https://(claude\\.ai/install\\.ps1|get\\.scoop\\.sh|community\\.chocolatey\\.org/install\\.ps1|astral\\.sh/uv/install\\.ps1|bun\\.sh/install\\.ps1)\\s*\\|\\s*(iex|invoke-expression)\\s*$",
+      "comment": "Offizielle Installer-Einzeiler (exakte URL, sonst nichts in der Zeile)"
+    },
+    {
+      "check": "ComHijack",
+      "pathRegex": "(?i)\\\\AppData\\\\Local\\\\Microsoft\\\\OneDrive\\\\",
+      "signer": "Microsoft Corporation",
+      "comment": "OneDrive registriert seine Shell-Erweiterungen pro Benutzer"
+    },
+    {
+      "check": "ComHijack",
+      "pathRegex": "(?i)\\\\AppData\\\\Local\\\\Microsoft\\\\Teams\\\\",
+      "signer": "Microsoft Corporation",
+      "comment": "Microsoft Teams (klassisch) registriert COM-Klassen pro Benutzer"
+    }
+  ]
+}

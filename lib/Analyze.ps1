@@ -1,0 +1,652 @@
+﻿<#
+    Analyze.ps1 - Bewertung der gesammelten Artefakte.
+
+    Laeuft immer lokal (auch bei Remote-Sammlung) und veraendert nichts am untersuchten System.
+    Jeder Fund erhaelt Score, Schweregrad (Info/Verdaechtig/Kritisch) und eine Liste nachvollziehbarer Gruende.
+#>
+
+# Punkte und Begruendung je Flag. 0 = nur informativ. Negative Werte senken den Score.
+$script:B3nFlagRules = @{
+    # Ausfuehrung / Erkennung
+    OfficeChildProcess            = @(50, 'Von einer Office-Anwendung gestartetes Skript-/Systemwerkzeug')
+    NetworkConnection             = @(10, 'Netzwerkverbindung des Prozesses')
+    RegistryPersistenceEvent      = @(30, 'Autostart-Registrywert wurde gesetzt (Sysmon 13)')
+    PsSuspiciousBlock             = @(15, 'PowerShell hat den Skriptblock selbst als verdaechtig protokolliert')
+    PsDowngrade                   = @(40, 'PowerShell 2.0 gestartet (umgeht Logging und AMSI)')
+    DefenderActionFailed          = @(70, 'Defender-Aktion fehlgeschlagen - Bedrohung moeglicherweise noch aktiv')
+    AsrEvent                      = @(30, 'Angriffsflaechenreduzierung (ASR) hat ausgeloest')
+    DefenderDetection             = @(40, 'Defender-Erkennung')
+    DefenderPua                   = @(10, 'Defender: potenziell unerwuenschte Software/Adware, erfolgreich behandelt')
+    DefenderDetectionOld          = @(10, 'Defender-Erkennung vor dem Untersuchungszeitraum, erfolgreich behandelt')
+    RunningProcess                = @(0, 'Prozess laeuft aktuell')
+    ParentExited                  = @(0, 'Elternprozess beendet')
+    TaskActionStarted             = @(10, 'Von geplanter Aufgabe gestartet')
+    # Registry-Autostarts und andere Persistenz
+    LegacyLoadValue               = @(40, 'Veralteter Autostartwert Windows\Load/Run (selten legitim)')
+    WinlogonUserShell             = @(50, 'Benutzerspezifische Winlogon-Shell')
+    LogonScriptEnv                = @(40, 'Logon-Skript ueber UserInitMprLogonScript')
+    WinlogonShellModified         = @(70, 'Winlogon-Shell weicht von explorer.exe ab')
+    WinlogonUserinitModified      = @(70, 'Winlogon-Userinit enthaelt zusaetzliche Programme')
+    WinlogonExtraValue            = @(40, 'Ungewoehnlicher Winlogon-Wert (Taskman/AppSetup/GinaDLL)')
+    WinlogonNotify                = @(40, 'Winlogon-Notify-DLL')
+    SensitiveLoadPoint            = @(30, 'DLL wird in einen privilegierten Prozess geladen (LSA/Netsh/Spooler/AppInit) und ist nicht von Microsoft signiert')
+    IFEODebugger                  = @(50, 'IFEO-Debugger leitet Programmstarts um')
+    IFEOAccessibility             = @(80, 'IFEO-Debugger auf Bedienungshilfe (Hintertuer am Anmeldebildschirm)')
+    IFEOVerifierDll               = @(60, 'IFEO-VerifierDlls (DLL-Injektion)')
+    SilentProcessExitMonitor      = @(60, 'SilentProcessExit-Monitorprozess (Persistenztechnik)')
+    AppInitDlls                   = @(40, 'AppInit_DLLs gesetzt')
+    AppInitEnabled                = @(20, 'AppInit_DLLs ist aktiv (LoadAppInit_DLLs = 1)')
+    AppCertDll                    = @(50, 'AppCertDlls gesetzt (Injektion in Prozesserzeugung)')
+    ComHijackShadowsHKLM          = @(40, 'Benutzer-COM-Registrierung ueberdeckt systemweite Klasse (COM-Hijacking)')
+    ComUserClsid                  = @(10, 'COM-Klasse nur im Benutzerprofil registriert')
+    ComScriptlet                  = @(60, 'COM-Scriptlet (scrobj.dll) - typisch fuer Squiblydoo/COM-Hijacking')
+    StartupFolderRedirected       = @(50, 'Autostart-Ordner wurde umgeleitet')
+    StartupFolderItem             = @(10, 'Eintrag im Autostart-Ordner')
+    TaskNoRegistry                = @(10, 'Aufgaben-XML ohne Registry-Eintrag (dem Dienst unbekannt, wird nicht ausgefuehrt - meist Rest)')
+    TaskHiddenNoSD                = @(70, 'Versteckte Aufgabe: Security Descriptor entfernt (Tarrask-Technik)')
+    TaskHiddenSetting             = @(20, 'Aufgabe als versteckt markiert')
+    TaskDisabled                  = @(-10, 'Aufgabe ist deaktiviert')
+    TaskXmlInvalid                = @(30, 'Aufgaben-XML ungueltig')
+    TaskNoXml                     = @(50, 'Aufgabe nur in der Registry (XML geloescht)')
+    KernelDriver                  = @(0, 'Kerneltreiber')
+    ServiceDisabled               = @(-10, 'Dienst ist deaktiviert')
+    ServiceUnquotedPath           = @(15, 'Dienstpfad mit Leerzeichen ohne Anfuehrungszeichen')
+    ServiceFailureCommand         = @(20, 'Wiederherstellungsbefehl des Dienstes startet ein Programm')
+    WmiCommandLineConsumer        = @(60, 'WMI-Subscription startet eine Befehlszeile')
+    WmiScriptConsumer             = @(60, 'WMI-Subscription fuehrt ein Skript aus')
+    WmiUnbound                    = @(10, 'WMI-Consumer ohne Bindung')
+    ExtUnpacked                   = @(35, 'Browser-Erweiterung entpackt/per Kommandozeile geladen')
+    ExtExternal                   = @(20, 'Browser-Erweiterung von aussen installiert (nicht ueber Store)')
+    ExtRiskyPermissions           = @(15, 'Browser-Erweiterung mit weitreichenden Rechten auf allen Seiten')
+    ExtUnsigned                   = @(30, 'Unsignierte Firefox-Erweiterung')
+    ExtForceInstalled             = @(10, 'Per Richtlinie zwangsinstallierte Erweiterung')
+    ExtForceInstalledCustomUrl    = @(40, 'Zwangsinstallation aus fremder Update-Quelle')
+    GpoScript                     = @(10, 'Start-/Anmeldeskript per Richtlinie')
+    BitsJob                       = @(10, 'BITS-Job vorhanden')
+    BitsNotifyCmd                 = @(50, 'BITS-Job startet nach Abschluss ein Programm')
+    OfficeTestKey                 = @(70, 'Office-test-Schluessel (DLL bei jedem Office-Start)')
+    OfficeXll                     = @(30, 'Excel laedt beim Start ein Add-in (XLL/OPEN)')
+    OfficeStartupFile             = @(30, 'Datei im Office-Startordner')
+    # Dateisystem
+    TargetHashCopy                = @(80, 'Identische Kopie (gleicher SHA256) der gemeldeten Datei an anderem Ort')
+    PeTempFile                    = @(10, 'Ausfuehrbare Datei mit .tmp-Endung')
+    ExtensionMismatchPE           = @(40, 'Ausfuehrbare Datei (MZ) mit fremder Endung')
+    DoubleExtension               = @(50, 'Doppelte Dateiendung (Tarnung)')
+    HiddenFile                    = @(15, 'Versteckte ausfuehrbare Datei')
+    AdsNonStandard                = @(20, 'Ungewoehnlicher Alternate Data Stream')
+    AdsExecutable                 = @(50, 'Ausfuehrbarer Code in einem Alternate Data Stream')
+    MarkOfTheWeb                  = @(5, 'Aus dem Internet heruntergeladen (Mark of the Web)')
+    # Konten, Netzwerk, Sicherheitseinstellungen
+    LocalUser                     = @(0, 'Aktives lokales Konto')
+    LocalUserNewInWindow          = @(35, 'Kennwort des lokalen Kontos im Zeitfenster gesetzt (neues Konto?)')
+    LocalUserDollar               = @(40, 'Lokales Konto mit $ am Ende (Tarnung als Computerkonto)')
+    LocalAdminMember              = @(0, 'Mitglied der lokalen Administratoren')
+    NewLocalUser                  = @(40, 'Benutzerkonto angelegt')
+    UserEnabled                   = @(20, 'Benutzerkonto aktiviert')
+    UserDeleted                   = @(10, 'Benutzerkonto geloescht')
+    AdminGroupAdd                 = @(50, 'Konto zu einer Administratorgruppe hinzugefuegt')
+    GroupAdd                      = @(10, 'Konto zu einer Gruppe hinzugefuegt')
+    LogCleared                    = @(60, 'Ereignisprotokoll wurde geloescht (Anti-Forensik)')
+    HostsPathRedirected           = @(50, 'Pfad der hosts-Datei umgeleitet')
+    HostsEntry                    = @(10, 'Eintrag in der hosts-Datei')
+    HostsSecurityDomain           = @(50, 'hosts-Datei blockiert/leitet Sicherheits- oder Update-Domain um')
+    ProxyEnabled                  = @(15, 'Proxy aktiv')
+    ProxyLocal                    = @(35, 'Proxy zeigt auf den eigenen Rechner (Mitschneiden von Datenverkehr)')
+    ProxyAutoConfig               = @(25, 'Proxy-Autokonfiguration (PAC) gesetzt')
+    WinHttpProxy                  = @(20, 'WinHTTP-Proxy gesetzt')
+    DnsStatic                     = @(10, 'DNS-Server statisch eingetragen')
+    DefenderRtpOff                = @(50, 'Defender-Echtzeitschutz aus')
+    DefenderOffThirdPartyAv       = @(0, 'Defender inaktiv wegen Drittanbieter-AV (normal)')
+    DefenderPassive               = @(20, 'Defender im passiven Modus ohne erkannten Drittanbieter-AV')
+    TamperProtectionOff           = @(20, 'Defender-Manipulationsschutz aus')
+    DefenderExclusion             = @(30, 'Defender-Ausnahme')
+    DefenderExclusionBroad        = @(30, 'Sehr weit gefasste Defender-Ausnahme')
+    DefenderExclusionCoversTarget = @(50, 'Defender-Ausnahme deckt die gemeldete Datei ab')
+    DefenderFeatureDisabled       = @(35, 'Defender-Schutzfunktion deaktiviert')
+    DefenderDisabledByPolicy      = @(50, 'Defender per Richtlinie deaktiviert')
+    FirewallProfileOff            = @(30, 'Windows-Firewall-Profil aus')
+    FirewallOffThirdParty         = @(0, 'Firewall aus, Drittanbieter-Firewall vorhanden')
+    UacDisabled                   = @(50, 'Benutzerkontensteuerung deaktiviert')
+    UacNoPrompt                   = @(30, 'UAC erhoeht ohne Rueckfrage')
+    LocalAccountTokenFilter       = @(30, 'Remote-UAC-Filter fuer lokale Konten aus (Lateral Movement)')
+    WDigestEnabled                = @(60, 'WDigest-Klartextkennwoerter aktiviert (Credential Theft)')
+    # Ereignisse
+    ServiceInstalledEvent         = @(20, 'Dienst wurde installiert')
+    TaskCreatedEvent              = @(20, 'Geplante Aufgabe wurde angelegt')
+    TaskDeletedEvent              = @(15, 'Geplante Aufgabe wurde geloescht')
+    TaskUpdatedEvent              = @(15, 'Geplante Aufgabe wurde geaendert')
+    WmiSubscriptionEvent          = @(30, 'WMI-Subscription wurde registriert')
+    BitsTransferEvent             = @(10, 'BITS-Uebertragung')
+    DefenderRtpOffEvent           = @(50, 'Defender-Echtzeitschutz wurde abgeschaltet')
+    DefenderFeatureOffEvent       = @(40, 'Defender-Scan wurde abgeschaltet')
+    TamperBlockedEvent            = @(50, 'Versuch, Defender zu manipulieren (von Tamper Protection blockiert)')
+    DefenderExclusionAddedEvent   = @(50, 'Defender-Ausnahme wurde hinzugefuegt')
+    DefenderConfigChange          = @(15, 'Defender-Konfiguration geaendert')
+}
+
+# Punkte fuer einen Treffer auf die gemeldete Datei: [Hash/Pfad, nur Name].
+$script:B3nTargetPoints = @{ Execution = @(60, 40); Persistence = @(80, 50); System = @(40, 20); FileSystem = @(50, 30); Detection = @(0, 0) }
+# Punkte fuer die Pfadklasse je Kategorie.
+$script:B3nPathClassPoints = @{
+    UserWritable = @{ Persistence = 25; System = 25; Execution = 15; FileSystem = 5 }
+    Network      = @{ Persistence = 30; System = 30; Execution = 30; FileSystem = 30 }
+    Other        = @{ Persistence = 10; System = 10; Execution = 10; FileSystem = 5 }
+}
+# Flags, die bei Schweregrad "Kritisch" fuer eine tiefgreifende Kompromittierung sprechen.
+$script:B3nCompromiseFlags = @(
+    'LogCleared', 'IFEOAccessibility', 'WDigestEnabled', 'AdminGroupAdd', 'NewLocalUser', 'LocalUserDollar', 'TaskHiddenNoSD', 'TaskNoXml',
+    'DefenderDisabledByPolicy', 'DefenderRtpOffEvent', 'DefenderExclusionAddedEvent', 'TamperBlockedEvent', 'WmiCommandLineConsumer', 'WmiScriptConsumer',
+    'ComHijackShadowsHKLM', 'SilentProcessExitMonitor', 'WinlogonShellModified', 'WinlogonUserinitModified', 'OfficeTestKey', 'HostsSecurityDomain',
+    'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal')
+$script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct')
+
+# ------------------------------------------------------------------------------------------- Allowlist
+
+function Import-B3nAllowlist {
+    param([string]$Path)
+    $result = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() }
+    if (-not $Path) { return $result }
+    if (-not ([IO.File]::Exists($Path))) { Write-B3nLog "Allowlist nicht gefunden: $Path" 'WARN'; return $result }
+    $json = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $result.TrustedPublishers = @($json.trustedPublishers | Where-Object { $_ } | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($e in @($json.entries)) {
+        if (-not $e) { continue }
+        $ok = [bool]($e.check -or $e.name -or $e.pathRegex -or $e.commandLineRegex -or $e.titleRegex -or $e.signer -or $e.sha256)
+        foreach ($rx in 'pathRegex', 'commandLineRegex', 'titleRegex') {
+            if ($e.$rx) { try { $null = [regex]::new($e.$rx) } catch { Write-B3nLog "Allowlist-Eintrag mit ungueltigem $rx ignoriert: $($e.$rx)" 'WARN'; $ok = $false } }
+        }
+        if ($ok) { $entries.Add($e) }
+    }
+    $result.Entries = $entries.ToArray()
+    return $result
+}
+
+# Ein Eintrag passt, wenn alle angegebenen Kriterien passen (nicht angegebene Kriterien werden ignoriert).
+function Find-B3nAllowlistEntry {
+    param($Artifact, $Allowlist)
+    foreach ($e in @($Allowlist.Entries)) {
+        if (-not $e) { continue }
+        if ($e.check -and $e.check -ne '*' -and $e.check -ne $Artifact.Check) { continue }
+        if ($e.name -and $e.name -ne $Artifact.Name) { continue }
+        if ($e.pathRegex -and -not ([string]$Artifact.Path -match $e.pathRegex)) { continue }
+        if ($e.commandLineRegex -and -not ([string]$Artifact.CommandLine -match $e.commandLineRegex)) { continue }
+        if ($e.titleRegex -and -not ([string]$Artifact.Title -match $e.titleRegex)) { continue }
+        if ($e.signer) {
+            $fi = $Artifact.FileInfo
+            if (-not $fi -or $fi.SigStatus -ne 'Valid' -or $fi.SignerOrg -ne $e.signer) { continue }
+        }
+        if ($e.sha256) {
+            $sha = Get-B3nFirst $Artifact.Sha256 $(if ($Artifact.FileInfo) { $Artifact.FileInfo.Sha256 })
+            if (-not $sha -or $sha -ne $e.sha256) { continue }
+        }
+        return $e
+    }
+    return $null
+}
+
+# ------------------------------------------------------------------------------------------- Zielabgleich
+
+# -DirectOnly: nur Pfad/Hash/Name des Fundgegenstands, Befehlszeile und Elternprozess - nicht der Inhalt ($a.Text,
+# z. B. Prefetch-Dateiliste oder Skripttext). Eine blosse Erwaehnung belegt keine Ausfuehrung der Datei.
+function Get-B3nArtifactTargetMatch {
+    param($Artifact, $Target, [switch]$DirectOnly)
+    if (-not $Target -or -not $Target.Defined) { return $null }
+    $a = $Artifact
+    $fileInfos = @(@($a.FileInfo) + @($a.ArgFiles) | Where-Object { $_ })
+    $sha256 = @(@($a.Sha256) + @($fileInfos | ForEach-Object { $_.Sha256 }) | Where-Object { $_ })
+    if (@($sha256 | Where-Object { $Target.Sha256 -contains $_ }).Count) { return 'Hash' }
+    $sha1 = @(@($fileInfos | ForEach-Object { $_.Sha1 }) + @($(if ($a.Details) { $a.Details.Sha1 })) | Where-Object { $_ })
+    if (@($sha1 | Where-Object { $Target.Sha1 -contains $_ }).Count) { return 'Hash' }
+
+    $paths = @(@($a.Path) + @($fileInfos | ForEach-Object { $_.Path }) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim('"').ToLowerInvariant() })
+    if (@($paths | Where-Object { $Target.Paths -contains $_ }).Count) { return 'Path' }
+    $texts = @(@($a.CommandLine, $(if (-not $DirectOnly) { $a.Text }), $(if ($a.Details) { $a.Details.Parent })) | Where-Object { $_ })
+    foreach ($t in $texts) { if ((Test-B3nTargetText -Text $t -Target $Target) -eq 'Path') { return 'Path' } }
+
+    if (Test-B3nTargetName -Name $a.Name -Target $Target) { return 'Name' }
+    foreach ($p in $paths) { if (Test-B3nTargetName -Name (Get-B3nLeafName $p) -Target $Target) { return 'Name' } }
+    foreach ($t in $texts) { if (Test-B3nTargetText -Text $t -Target $Target) { return 'Name' } }
+    return $null
+}
+
+# ------------------------------------------------------------------------------------------- Bewertung
+
+function Test-B3nTimeInRange { param($Time, $Start, $End) return ($null -ne $Time -and $null -ne $Start -and $null -ne $End -and $Time -ge $Start -and $Time -le $End) }
+
+function Get-B3nSeverity { param([int]$Score) if ($Score -ge 60) { 'Kritisch' } elseif ($Score -ge 25) { 'Verdaechtig' } else { 'Info' } }
+
+# Schwache Merkmale (unter $B3nIndicatorMin Punkten: Benutzerpfad, unsigniert, Zeitfenster, Bypass ...) sind fuer sich normal.
+# Zusammen zaehlen sie hoechstens $B3nContextCap Punkte - "Verdaechtig" (ab 25) braucht also immer ein eigenstaendiges Merkmal.
+$script:B3nIndicatorMin = 25
+$script:B3nContextCap = 20
+
+# Kind: Target (Bezug zur gemeldeten Datei), Indicator (eigenstaendiges Merkmal), Context (schwaches Merkmal), Cap (Begrenzung).
+function New-B3nReason {
+    param([int]$Points, [string]$Text, [string]$Kind)
+    if (-not $Kind) { $Kind = if ($Points -gt 0 -and $Points -lt $script:B3nIndicatorMin) { 'Context' } else { 'Indicator' } }
+    [pscustomobject]@{ Points = $Points; Text = $Text; Kind = $Kind }
+}
+
+function Measure-B3nArtifact {
+    param($Artifact, $Ctx)
+    $a = $Artifact
+    $reasons = New-Object System.Collections.Generic.List[object]
+    $cat = [string]$a.Category
+
+    # -EncodedCommand dekodieren: Inhalt fuer Analyst sichtbar machen und in Zielabgleich/Musterpruefung einbeziehen.
+    $decoded = ConvertFrom-B3nEncodedCommand $a.CommandLine
+    if ($decoded -and [string]$a.Text -notlike '`[Dekodiert*') { $a.Text = "[Dekodiert aus -EncodedCommand]`n$decoded$(if ($a.Text) { "`n`n$($a.Text)" })" }
+
+    $tm = Get-B3nArtifactTargetMatch -Artifact $a -Target $Ctx.Target
+    $direct = $false
+    if ($tm) {
+        $direct = [bool](Get-B3nArtifactTargetMatch -Artifact $a -Target $Ctx.Target -DirectOnly)
+        $pts = $script:B3nTargetPoints[$cat][$(if ($tm -eq 'Name' -or -not $direct) { 1 } else { 0 })]
+        $txt = if (-not $direct) { 'Gemeldete Datei wird im Inhalt erwaehnt (Kontext, kein Ausfuehrungsbeleg der Datei)' }
+        else { @{ Hash = 'Gleicher Hash wie die gemeldete Datei'; Path = 'Pfad der gemeldeten Datei'; Name = 'Dateiname wie die gemeldete Datei (nur Namensabgleich)' }[$tm] }
+        $reasons.Add((New-B3nReason $pts $txt -Kind Target))
+    }
+
+    $fi = $a.FileInfo
+    $isMsSigned = $fi -and $fi.SigStatus -eq 'Valid' -and [string]$fi.SignerOrg -match '^Microsoft'
+    $fiExt = if ($fi) { [IO.Path]::GetExtension([string]$fi.Path).ToLowerInvariant() } else { '' }
+    $unsignedCode = $fi -and $fi.Exists -and [string]$fi.SigStatus -in 'NotSigned', 'NotTrusted', 'HashMismatch' -and ($fi.IsPE -or $script:B3nScriptExtensions -contains $fiExt)
+    foreach ($f in @($a.Flags)) {
+        if (-not $f) { continue }
+        $rule = $script:B3nFlagRules[[string]$f]
+        if (-not $rule) { $reasons.Add((New-B3nReason 0 "Merkmal $f")); continue }
+        if ($f -eq 'SensitiveLoadPoint' -and $isMsSigned) { continue }
+        if ($rule[0] -ne 0) { $reasons.Add((New-B3nReason $rule[0] $rule[1])) }
+    }
+
+    $isLolbin = Test-B3nLolbin $a.Path
+    # Browser-Erweiterungen liegen immer im Profil - die Pfadklasse traegt dort keine Information.
+    if ($a.Path -and $cat -ne 'Detection' -and $a.Check -ne 'BrowserExtension') {
+        $cls = Get-B3nPathClass $a.Path
+        $pc = $script:B3nPathClassPoints[$cls]
+        if ($pc -and $pc[$cat]) {
+            $label = @{ UserWritable = 'Pfad ist fuer Benutzer beschreibbar (Profil/ProgramData/Temp)'; Network = 'Pfad liegt auf einem Netzlaufwerk'; Other = 'Ungewoehnlicher Pfad ausserhalb von Windows/Programme' }[$cls]
+            # Autostart einer NICHT signierten Datei aus Benutzer-/Netzpfad ist eigenstaendig auffaellig; signierte Apps im Profil (Teams, Discord ...) nicht.
+            $kind = if ($cat -in 'Persistence', 'System' -and $cls -in 'UserWritable', 'Network' -and $unsignedCode) { 'Indicator' } else { 'Context' }
+            if ($kind -eq 'Indicator') { $label += ' und Datei nicht signiert' }
+            $reasons.Add((New-B3nReason $pc[$cat] $label -Kind $kind))
+        }
+        if ($unsignedCode -and (Get-B3nDropZone $a.Path) -eq 'Drop') {
+            $reasons.Add((New-B3nReason 25 'Nicht signierte Datei in typischem Malware-Ablageort (Public, Papierkorb, Windows\Temp, Wurzel von ProgramData/AppData)'))
+        }
+    }
+
+    if ($fi -and $fi.Exists -and $cat -ne 'Detection') {
+        $ext = [IO.Path]::GetExtension([string]$fi.Path).ToLowerInvariant()
+        $isScript = $script:B3nScriptExtensions -contains $ext
+        $sig = [string]$fi.SigStatus
+        if ($sig -eq 'Valid') {
+            if ($isLolbin) { }
+            elseif ($Ctx.TrustedPublishers -contains ([string]$fi.SignerOrg).ToLowerInvariant()) { $reasons.Add((New-B3nReason -40 "Gueltig signiert von vertrauenswuerdigem Herausgeber ($($fi.SignerOrg))")) }
+            else { $reasons.Add((New-B3nReason -10 "Gueltig signiert ($(Get-B3nFirst $fi.SignerOrg $fi.Signer))")) }
+        }
+        elseif ($sig -eq 'NotSigned') {
+            if ($fi.IsPE -or ($isScript -and $cat -ne 'FileSystem')) { $reasons.Add((New-B3nReason 15 'Nicht signiert')) }
+        }
+        elseif ($sig -eq 'HashMismatch') { $reasons.Add((New-B3nReason 40 'Signatur ungueltig (Datei nach dem Signieren veraendert)')) }
+        elseif ($sig -eq 'NotTrusted') { $reasons.Add((New-B3nReason 25 'Signatur nicht vertrauenswuerdig (selbstsigniert/unbekannte Stelle)')) }
+    }
+    elseif ($fi -and -not $fi.Exists -and -not $fi.Error -and $cat -eq 'Persistence') {
+        $reasons.Add((New-B3nReason 10 'Referenzierte Datei existiert nicht (geloescht oder verwaister Eintrag)'))
+    }
+
+    # LOLBins sind Microsoft-signiert; entscheidend ist, was sie laden oder ausfuehren.
+    if ($isLolbin -and $cat -ne 'Detection') {
+        $argInfos = @($a.ArgFiles | Where-Object { $_ })
+        if (@($argInfos | Where-Object { (Get-B3nPathClass $_.Path) -in 'UserWritable', 'Network', 'Other' }).Count) {
+            # Interpreter (powershell -File, node, python ...) mit Skript im Profil sind Alltag; Proxy-Lader (rundll32, regsvr32, mshta ...) nicht.
+            $isProxy = $script:B3nProxyLoaders -contains (Get-B3nLeafName $a.Path).ToLowerInvariant()
+            $reasons.Add((New-B3nReason 25 $(if ($isProxy) { 'Proxy-Lader (rundll32/regsvr32/mshta ...) laedt Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' } else { 'Interpreter startet Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' }) -Kind $(if ($isProxy) { 'Indicator' } else { 'Context' })))
+        }
+        if (@($argInfos | Where-Object { $_.Exists -and $_.SigStatus -eq 'NotSigned' -and ($_.IsPE -or $script:B3nScriptExtensions -contains [IO.Path]::GetExtension([string]$_.Path).ToLowerInvariant()) }).Count) {
+            $reasons.Add((New-B3nReason 15 'Vom Systemwerkzeug geladene Datei ist nicht signiert'))
+        }
+        if (@($a.Urls).Count -and [string]$a.CommandLine -match '(?i)(https?|ftp)://') { $reasons.Add((New-B3nReason 25 'Systemwerkzeug mit URL in der Befehlszeile')) }
+    }
+
+    if ($cat -ne 'Detection') {
+        $hits = @(Get-B3nPatternHits "$($a.CommandLine)`n$($a.Text)" | ForEach-Object {
+                # Dekodierter -EncodedCommand wird selbst auf Muster geprueft; die Kodierung allein nutzen auch Verwaltungswerkzeuge.
+                $p = if ($_.Id -eq 'EncodedCommand' -and $decoded) { 10 } else { $_.Points }
+                [pscustomobject]@{ Label = $_.Label; Points = $p }
+            })
+        # In Autostart-Befehlen sind Download/IEX/Base64 (20) eigenstaendig auffaellig, in History/Prozessen nicht. Bypass/Hidden bleiben schwach.
+        $min = if ($cat -eq 'Persistence') { 20 } else { $script:B3nIndicatorMin }
+        $strong = @($hits | Where-Object { $_.Points -ge $min })
+        $weak = @($hits | Where-Object { $_.Points -lt $min })
+        if ($strong.Count) { $reasons.Add((New-B3nReason ([Math]::Min(60, [int](($strong | Measure-Object Points -Sum).Sum))) ('Verdaechtige Befehlsmuster: ' + (($strong | ForEach-Object { $_.Label }) -join '; ')) -Kind Indicator)) }
+        if ($weak.Count) { $reasons.Add((New-B3nReason ([int](($weak | Measure-Object Points -Sum).Sum)) ('Unspezifische Befehlsmerkmale: ' + (($weak | ForEach-Object { $_.Label }) -join '; ')) -Kind Context)) }
+    }
+
+    if ($cat -in 'Persistence', 'System', 'FileSystem') {
+        $times = @(@($a.Time) + @($a.ExtraTimes | Where-Object { $_ } | ForEach-Object { $_.Time }))
+        if (@($times | Where-Object { Test-B3nTimeInRange $_ $Ctx.WindowStart $Ctx.WindowEnd }).Count) {
+            $reasons.Add((New-B3nReason 10 'Zeitstempel im Untersuchungszeitraum'))
+        }
+    }
+
+    if ($a.Path -and $Ctx.TargetDirs.Count -and $cat -ne 'Detection' -and $tm -notin 'Hash', 'Path') {
+        $dir = $null
+        try { $dir = [IO.Path]::GetDirectoryName(([string]$a.Path).Trim('"')) } catch { }
+        if ($dir -and $Ctx.TargetDirs -contains $dir.ToLowerInvariant()) { $reasons.Add((New-B3nReason 20 'Liegt im selben Ordner wie die gemeldete Datei' -Kind Target)) }
+    }
+
+    # Ausfuehrungsspuren (Shimcache, Amcache ...) reichen Jahre zurueck: ausserhalb des Zeitraums ohne Zielbezug sind schwache Merkmale bedeutungslos.
+    if ($cat -eq 'Execution' -and -not $tm) {
+        $times = @(@($a.Time) + @($a.ExtraTimes | Where-Object { $_ } | ForEach-Object { $_.Time }) | Where-Object { $_ })
+        if ($times.Count -and -not @($times | Where-Object { Test-B3nTimeInRange $_ $Ctx.WindowStart $Ctx.WindowEnd }).Count) {
+            $reasons = [Collections.Generic.List[object]]@($reasons | Where-Object { $_.Kind -ne 'Context' })
+        }
+    }
+    $ctxSum = [int](($reasons | Where-Object { $_.Kind -eq 'Context' -and $_.Points -gt 0 } | Measure-Object Points -Sum).Sum)
+    if ($ctxSum -gt $script:B3nContextCap) {
+        $reasons.Add((New-B3nReason ($script:B3nContextCap - $ctxSum) "Schwache Merkmale zusammen auf $($script:B3nContextCap) Punkte begrenzt (fuer 'Verdaechtig' ist ein eigenstaendiges Merkmal noetig)" -Kind Cap))
+    }
+    $score = [int](($reasons | ForEach-Object { $_.Points } | Measure-Object -Sum).Sum)
+    $allow = Find-B3nAllowlistEntry -Artifact $a -Allowlist $Ctx.Allowlist
+    if ($allow -and -not $tm -and $score -gt 0) {
+        $reasons.Add((New-B3nReason (-$score) "Allowlist: $(Get-B3nFirst $allow.comment $allow.name $allow.check)"))
+        $score = 0
+    }
+    $score = [Math]::Max(0, $score)
+    $props = [ordered]@{ Id = $null; Score = $score; Severity = (Get-B3nSeverity $score); Reasons = $reasons.ToArray(); TargetMatch = $tm; TargetDirect = $direct; Allowlisted = [bool]$allow; VirusTotal = $null }
+    foreach ($k in $props.Keys) { $a | Add-Member -NotePropertyName $k -NotePropertyValue $props[$k] -Force }
+}
+
+# ------------------------------------------------------------------------------------------- VirusTotal (nur Hash-Abfrage, niemals Upload)
+
+function Invoke-B3nVirusTotalLookup {
+    param([string[]]$Hashes, [string]$ApiKey, [int]$Max = 25, [bool]$PublicApi = $true)
+    $results = @{}
+    $list = @($Hashes | Where-Object { $_ -match '^[0-9A-Fa-f]{64}$' } | ForEach-Object { $_.ToUpperInvariant() } | Select-Object -Unique | Select-Object -First $Max)
+    if (-not $list.Count -or -not $ApiKey) { return $results }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Write-B3nLog "VirusTotal: Hash-Abfrage fuer $($list.Count) Datei(en)$(if ($PublicApi -and $list.Count -gt 1) { ' (Public API: 15 s Pause je Abfrage)' })"
+    $i = 0
+    foreach ($h in $list) {
+        if ($i -gt 0 -and $PublicApi) { Start-Sleep -Seconds 15 }
+        $i++
+        $entry = [ordered]@{ Sha256 = $h; Status = 'Error'; Malicious = $null; Suspicious = $null; Undetected = $null; Harmless = $null; Name = $null; Label = $null; Link = "https://www.virustotal.com/gui/file/$h" }
+        try {
+            $r = Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/$h" -Headers @{ 'x-apikey' = $ApiKey } -Method Get -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+            $attr = $r.data.attributes
+            $s = $attr.last_analysis_stats
+            $entry.Status = 'Found'; $entry.Malicious = [int]$s.malicious; $entry.Suspicious = [int]$s.suspicious
+            $entry.Undetected = [int]$s.undetected; $entry.Harmless = [int]$s.harmless; $entry.Name = $attr.meaningful_name
+            if ($attr.popular_threat_classification) { $entry.Label = $attr.popular_threat_classification.suggested_threat_label }
+        }
+        catch {
+            $code = $null
+            try { $code = [int]$_.Exception.Response.StatusCode } catch { }
+            $entry.Status = switch ($code) { 404 { 'NotFound' } 401 { 'Unauthorized' } 403 { 'Forbidden' } 429 { 'RateLimited' } default { 'Error' } }
+            if ($entry.Status -eq 'Error') { Write-B3nLog "VirusTotal-Fehler fuer $($h): $($_.Exception.Message)" 'WARN' }
+        }
+        $results[$h] = [pscustomobject]$entry
+        if ($entry.Status -in 'Unauthorized', 'Forbidden', 'RateLimited') { Write-B3nLog "VirusTotal: $($entry.Status) - weitere Abfragen abgebrochen" 'WARN'; break }
+    }
+    return $results
+}
+
+# ------------------------------------------------------------------------------------------- Gesamtauswertung
+
+function Get-B3nLimitNotes {
+    param($Collection)
+    $notes = New-Object System.Collections.Generic.List[string]
+    $envFacts = $Collection.Environment
+    $m = $Collection.Meta
+    if ($envFacts) {
+        if ($envFacts.EnablePrefetcher -eq 0 -or $envFacts.PrefetchFiles -eq 0 -or [string]$envFacts.SysMainStatus -notmatch '^Running') {
+            $notes.Add("Prefetch nicht verfuegbar (EnablePrefetcher=$($envFacts.EnablePrefetcher), SysMain=$($envFacts.SysMainStatus), $($envFacts.PrefetchFiles) Dateien; auf Servern standardmaessig aus) - Ausfuehrungen koennen nicht ueber Prefetch belegt werden.")
+        }
+        if (-not $envFacts.Has4688Events) { $notes.Add('Keine Prozesserstellungs-Ereignisse (4688) vorhanden: Ueberwachung "Prozesserstellung" ist nicht aktiv.') }
+        elseif (-not $envFacts.CmdLineInProcessEvents) { $notes.Add('4688-Ereignisse enthalten keine Befehlszeilen (Richtlinie "Befehlszeile in Prozesserstellungsereignisse einschliessen" ist aus).') }
+        if (-not $envFacts.SysmonInstalled) { $notes.Add('Sysmon ist nicht installiert: keine Prozess-, Netzwerk-, Datei- und Registry-Telemetrie mit Hashes.') }
+        if (-not $envFacts.ScriptBlockLogging) { $notes.Add('PowerShell Script Block Logging ist nicht per Richtlinie aktiv - Windows protokolliert dann nur als verdaechtig eingestufte Skriptbloecke (4104 Warnung).') }
+        foreach ($l in @($envFacts.Logs)) {
+            if (-not $l -or -not $l.Exists) { continue }
+            if (-not $l.Enabled) { $notes.Add("Protokoll '$($l.Log)' ist deaktiviert.") }
+            elseif (-not $l.CoversWindow) {
+                $oldest = if ($l.OldestUtc) { ([datetime]$l.OldestUtc).ToString('yyyy-MM-dd HH:mm') + ' UTC' } else { 'leer' }
+                $notes.Add("Protokoll '$($l.Log)' deckt das Zeitfenster nicht vollstaendig ab (aeltester Eintrag: $oldest, max. $($l.MaxSizeMB) MB) - Ereignisse koennen ueberschrieben oder geloescht worden sein.")
+            }
+        }
+        if ($envFacts.LastBootUtc) {
+            $alert = Get-B3nFirst $m.AlertTimeUtc $m.WindowStart
+            if ($alert -and $envFacts.LastBootUtc -gt $alert) {
+                $notes.Add("Neustart nach dem Alarm ($(([datetime]$envFacts.LastBootUtc).ToString('yyyy-MM-dd HH:mm')) UTC): Prozesse, Netzwerkverbindungen und Speicherinhalte aus dem Vorfallszeitraum sind nicht mehr sichtbar.")
+            }
+            else { $notes.Add('Seit dem Alarm kein Neustart: Shimcache-Eintraege seit dem letzten Start werden erst beim Herunterfahren in die Registry geschrieben und fehlen deshalb.') }
+        }
+    }
+    foreach ($c in @($Collection.Coverage | Where-Object { $_ -and $_.Status -in 'Error', 'Partial', 'NotAvailable' })) {
+        $notes.Add("Pruefung '$($c.Check)': $($c.Status)$(if ($c.Message) { " - $($c.Message)" })")
+    }
+    foreach ($u in @($Collection.Users | Where-Object { $_ -and $_.Mode -eq 'None' -and $_.ProfilePath -and $_.Sid -notin 'S-1-5-18', 'S-1-5-19', 'S-1-5-20' })) {
+        $notes.Add("Registry des Benutzers $($u.User) konnte nicht geladen werden$(if ($u.Note) { " ($($u.Note))" }) - benutzerbezogene Pruefungen fehlen fuer dieses Konto.")
+    }
+    $notes.Add('Zeitstempel im Dateisystem und in der Registry koennen manipuliert sein (Timestomping); Ereignisprotokolle koennen geloescht oder die Protokollierung abgeschaltet worden sein.')
+    $notes.Add('Fileless-Malware im Arbeitsspeicher, Rootkits, Bootkits/Firmware-Implantate und Manipulationen auf Kernel-Ebene werden mit Bordmitteln nicht zuverlaessig erkannt.')
+    return $notes.ToArray()
+}
+
+function Get-B3nVerdict {
+    param($Findings, $Collection)
+    $rank = @{ Strong = 3; Medium = 2; Weak = 1 }
+    $target = $Collection.Target
+    $tf = @($Findings | Where-Object { $_.TargetMatch })
+    # Nur Funde, deren Gegenstand die Datei ist (nicht blosse Erwaehnung im Inhalt), belegen deren Ausfuehrung.
+    $exec = @($tf | Where-Object { $_.ExecEvidence -and $_.TargetDirect -ne $false })
+    $best = 0
+    foreach ($f in $exec) { if ($rank[[string]$f.ExecEvidence] -gt $best) { $best = $rank[[string]$f.ExecEvidence] } }
+    $atBest = @($exec | Where-Object { $rank[[string]$_.ExecEvidence] -eq $best })
+    $nameOnly = $atBest.Count -gt 0 -and @($atBest | Where-Object { $_.TargetMatch -ne 'Name' }).Count -eq 0
+
+    $execText = if (-not $target.Defined) { 'Keine gemeldete Datei angegeben - nur allgemeine Suche nach Auffaelligkeiten' }
+    elseif ($best -eq 3) { 'Ja - Ausfuehrung nachgewiesen' }
+    elseif ($best -eq 2) { 'Wahrscheinlich - Hinweise auf Ausfuehrung/Oeffnen, aber kein harter Beleg' }
+    elseif ($best -eq 1) { 'Nicht nachgewiesen - nur Vorhandensein/Download belegt' }
+    else { 'Kein Nachweis einer Ausfuehrung gefunden' }
+    if ($nameOnly) { $execText += ' (nur ueber den Dateinamen zugeordnet - Verwechslung moeglich)' }
+    $envFacts = $Collection.Environment
+    if ($target.Defined -and $best -lt 3 -and $envFacts -and -not $envFacts.Has4688Events -and -not $envFacts.SysmonInstalled) {
+        $execText += '. Achtung: Prozessprotokollierung fehlt - fehlende Belege beweisen nicht, dass die Datei nicht ausgefuehrt wurde.'
+    }
+
+    $strongMed = @($exec | Where-Object { $rank[[string]$_.ExecEvidence] -ge 2 })
+    $times = New-Object System.Collections.Generic.List[datetime]
+    foreach ($f in $strongMed) {
+        if ($f.Time) { $times.Add([datetime]$f.Time) }
+        foreach ($et in @($f.ExtraTimes)) {
+            if ($et -and $et.Time -and [string]$et.Kind -match '(?i)ausf|start|geoeffnet|befehl|skriptblock' -and [string]$et.Kind -notmatch '(?i)keine') { $times.Add([datetime]$et.Time) }
+        }
+    }
+    $sorted = @($times | Sort-Object)
+    $userSource = if ($strongMed.Count) { $strongMed } else { $exec }
+    $users = @($userSource | ForEach-Object { $_.User } | Where-Object { $_ -and $_ -ne '-' } | Select-Object -Unique)
+    $targetUserNote = $null
+    $tu = [string]$Collection.Meta.TargetUser
+    if ($tu) {
+        $hit = @($users | Where-Object { $_ -eq $tu -or $_ -like "*\$tu" })
+        $targetUserNote = if (-not $exec.Count) { "Angegebener Benutzer '$tu': keine Ausfuehrungsspuren zuzuordnen" }
+        elseif ($hit.Count) { "Angegebener Benutzer '$tu' ist unter den Benutzern mit Ausfuehrungsspuren" }
+        else { "Ausfuehrungsspuren stammen NICHT vom angegebenen Benutzer '$tu' - weitere Konten pruefen" }
+    }
+
+    $triggers = New-Object System.Collections.Generic.List[string]
+    if ($target.Info -and $target.Info.HostUrl) { $triggers.Add("Download-Herkunft der gemeldeten Datei (Zone.Identifier): $($target.Info.HostUrl)") }
+    foreach ($f in $exec) {
+        $d = $f.Details
+        if ($d -and $d.Parent) { $triggers.Add("Gestartet von: $($d.Parent)$(if ($d.ParentCommandLine) { " ($($d.ParentCommandLine))" })") }
+        if ($f.Check -eq 'RunMRU') { $triggers.Add("Ueber den Ausfuehren-Dialog (Win+R) eingegeben: $($f.CommandLine)") }
+        elseif ($f.Check -eq 'UserAssist') { $triggers.Add('Vom Benutzer ueber Explorer/Startmenue gestartet (UserAssist)') }
+        elseif ($f.Check -eq 'BrowserDownload' -and @($f.Urls).Count) { $triggers.Add("Im Browser heruntergeladen von: $(@($f.Urls)[0])") }
+        elseif ($f.Check -eq 'TaskEvent200' -and $d) { $triggers.Add("Durch geplante Aufgabe gestartet: $($d.TaskName)") }
+        elseif ($f.Check -eq 'MsiInstaller') { $triggers.Add('Ueber Windows Installer (msiexec) installiert') }
+        elseif ($f.Check -in 'LNK', 'JumpList', 'RecentDocs') { $triggers.Add('Vom Benutzer im Explorer/ueber eine Verknuepfung geoeffnet') }
+        if ($f.FileInfo -and $f.FileInfo.HostUrl -and -not ($target.Info -and $target.Info.HostUrl -eq $f.FileInfo.HostUrl)) { $triggers.Add("Download-Herkunft (Zone.Identifier): $($f.FileInfo.HostUrl)") }
+    }
+    foreach ($f in @($tf | Where-Object { $_.Category -eq 'Persistence' })) { $triggers.Add("Autostart: $($f.Title)") }
+
+    $linked = @($tf | Where-Object { $_.Category -in 'Persistence', 'System' })
+    $otherPersist = @($Findings | Where-Object { -not $_.TargetMatch -and $_.Category -eq 'Persistence' -and $_.Severity -ne 'Info' })
+    $otherArtifacts = @($Findings | Where-Object { -not $_.TargetMatch -and $_.Category -in 'System', 'FileSystem', 'Execution' -and $_.Severity -ne 'Info' })
+
+    $recReasons = New-Object System.Collections.Generic.List[string]
+    $level = $null
+    $compromise = @($Findings | Where-Object { $_.Severity -eq 'Kritisch' -and @(@($_.Flags) | Where-Object { $script:B3nCompromiseFlags -contains $_ }).Count })
+    if ($compromise.Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Kritische Manipulationen gefunden: ' + (($compromise | Select-Object -First 5 | ForEach-Object { $_.Title }) -join '; ')) }
+    if ($best -eq 3 -and @($linked | Where-Object { $_.Category -eq 'Persistence' -and $_.Severity -ne 'Info' }).Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Die Datei wurde ausgefuehrt und ist als Autostart verankert.') }
+    if (@($tf | Where-Object { $_.Check -eq 'Process' }).Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Ein Prozess der gemeldeten Datei laeuft noch - Rechner sofort vom Netz isolieren.') }
+    $critCount = @($Findings | Where-Object { $_.Severity -eq 'Kritisch' }).Count
+    if (-not $level -and $critCount -ge 3 -and $best -ge 2) { $level = 'Neuaufsetzen'; $recReasons.Add("$critCount kritische Befunde zusammen mit Ausfuehrungshinweisen.") }
+    if (-not $level) {
+        if ($best -ge 2 -or $critCount) {
+            $level = 'Vertiefte Analyse'
+            if ($best -ge 2) { $recReasons.Add('Ausfuehrung nachgewiesen oder wahrscheinlich, aber keine eindeutige Persistenz/Manipulation gefunden.') }
+            if ($critCount) { $recReasons.Add("$critCount kritische(r) Befund(e) ohne eindeutigen Kompromittierungsnachweis.") }
+        }
+        else { $level = 'Bereinigung'; $recReasons.Add('Kein Hinweis auf Ausfuehrung oder Persistenz der gemeldeten Datei.') }
+    }
+    $recText = if ($level -eq 'Neuaufsetzen') {
+        'Rechner isolieren, Beweise sichern (Speicherabbild/Triage, z. B. KAPE), Kennwoerter aller auf diesem Geraet genutzten Konten von einem sauberen Geraet aus aendern, Rechner neu aufsetzen. Eine Bereinigung garantiert nach Ausfuehrung mit Persistenz oder Eingriffen in Sicherheitsfunktionen nicht, dass alle Komponenten entfernt sind.'
+    }
+    elseif ($level -eq 'Vertiefte Analyse') {
+        'Befunde manuell verifizieren, Netzwerkisolation erwaegen, Triage-Daten sichern. Bestaetigt sich die Ausfuehrung von Schadcode mit Rechteausweitung, Nachladen oder Zugriff auf Zugangsdaten: neu aufsetzen.'
+    }
+    else { 'Datei in Quarantaene belassen bzw. loeschen, vollstaendigen AV-Scan durchfuehren, Benutzer sensibilisieren. Die Einschraenkungen der Abdeckung (siehe unten) beachten.' }
+
+    [pscustomobject]@{
+        Executed          = $execText
+        ExecutedLevel     = @{ 3 = 'Strong'; 2 = 'Medium'; 1 = 'Weak'; 0 = 'None' }[$best]
+        FirstExecutionUtc = $(if ($sorted.Count) { $sorted[0] } else { $null })
+        LastExecutionUtc  = $(if ($sorted.Count) { $sorted[-1] } else { $null })
+        Users             = $users
+        TargetUserNote    = $targetUserNote
+        Triggers          = @($triggers | Select-Object -Unique | Select-Object -First 15)
+        ExecutionFindings = @($exec | Sort-Object @{ Expression = { $rank[[string]$_.ExecEvidence] }; Descending = $true }, Time | ForEach-Object { $_.Id })
+        LinkedFindings    = @($linked | ForEach-Object { $_.Id })
+        OtherPersistence  = @($otherPersist | ForEach-Object { $_.Id })
+        OtherArtifacts    = @($otherArtifacts | ForEach-Object { $_.Id })
+        Recommendation    = [pscustomobject]@{ Level = $level; Text = $recText; Reasons = $recReasons.ToArray() }
+    }
+}
+
+function Get-B3nTimeline {
+    param($Findings, $Meta, [int]$Max = 5000)
+    $items = New-Object System.Collections.Generic.List[object]
+    if ($Meta.AlertTimeUtc) {
+        $items.Add([pscustomobject]@{ TimeUtc = $Meta.AlertTimeUtc; Kind = 'AV-Alarm'; Title = 'Zeitpunkt des AV-Alarms'; Severity = 'Alarm'; Check = 'Eingabe'; Id = $null; TargetMatch = $null; Path = $null })
+    }
+    foreach ($f in $Findings) {
+        $include = $f.TargetMatch -or $f.Severity -ne 'Info'
+        $points = @([pscustomobject]@{ Time = $f.Time; Kind = $f.TimeKind }) + @($f.ExtraTimes)
+        foreach ($p in $points) {
+            if (-not $p -or -not $p.Time) { continue }
+            # Unauffaelliges nur bei bekanntem Alarmzeitpunkt (enges Fenster); ohne ihn ist das Fenster nur der Rueckblick.
+            if (-not ($include -or ($Meta.AlertTimeUtc -and (Test-B3nTimeInRange $p.Time $Meta.WindowStart $Meta.WindowEnd)))) { continue }
+            $items.Add([pscustomobject]@{ TimeUtc = $p.Time; Kind = $p.Kind; Title = $f.Title; Severity = $f.Severity; Check = $f.Check; Id = $f.Id; TargetMatch = $f.TargetMatch; Path = $f.Path })
+        }
+    }
+    $sorted = @($items | Sort-Object TimeUtc)
+    if ($sorted.Count -gt $Max) {
+        # Bei Ueberlauf zuerst Info-Eintraege ohne Zielbezug verwerfen.
+        $keep = @($sorted | Where-Object { $_.Severity -ne 'Info' -or $_.TargetMatch })
+        $rest = @($sorted | Where-Object { $_.Severity -eq 'Info' -and -not $_.TargetMatch } | Select-Object -First ([Math]::Max(0, $Max - $keep.Count)))
+        $sorted = @(@($keep) + @($rest) | Sort-Object TimeUtc)
+    }
+    return $sorted
+}
+
+# Fasst gleichartige Funde (gleiche Pruefung, gleicher Pfad und gleiche Befehlszeile, gleiche Bewertung) zu einem zusammen,
+# z. B. 150 identische PowerShell-Starts eines Tools. Funde mit Zielbezug bleiben einzeln (Belege der Ausfuehrung).
+function Merge-B3nDuplicateFindings {
+    param($Findings, [int]$MaxTimes = 50)
+    $groups = [ordered]@{}
+    foreach ($f in $Findings) {
+        $key = if ($f.TargetMatch -or -not ($f.Path -or $f.CommandLine)) { [guid]::NewGuid().ToString() }
+        else { "$($f.Check)|$($f.Path)|$($f.CommandLine)|$($f.Severity)".ToLowerInvariant() }
+        if (-not $groups.Contains($key)) { $groups[$key] = New-Object System.Collections.Generic.List[object] }
+        $groups[$key].Add($f)
+    }
+    foreach ($g in $groups.Values) {
+        $rep = @($g | Sort-Object Score -Descending)[0]
+        $rep | Add-Member -NotePropertyName Occurrences -NotePropertyValue $g.Count -Force
+        if ($g.Count -gt 1) {
+            $more = @($g | Where-Object { $_ -ne $rep -and $_.Time } | Sort-Object Time -Descending | Select-Object -First $MaxTimes | ForEach-Object { New-B3nTime $_.Time $(Get-B3nFirst $_.TimeKind 'Weiteres Vorkommen') })
+            $rep.ExtraTimes = @(@($rep.ExtraTimes) + $more | Where-Object { $_ })
+            $rep.Title = "$($rep.Title) [$($g.Count)x]"
+        }
+        $rep
+    }
+}
+
+function Invoke-B3nAnalysis {
+    param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal)
+    if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
+    $target = $Collection.Target
+    $ctx = [pscustomobject]@{
+        Target            = $target
+        Allowlist         = $Allowlist
+        TrustedPublishers = @($Allowlist.TrustedPublishers)
+        WindowStart       = $Collection.Meta.WindowStart
+        WindowEnd         = $Collection.Meta.WindowEnd
+        TargetDirs        = @(@($target.Paths) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetDirectoryName([string]$_) } | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
+    }
+    $findings = @($Collection.Artifacts | Where-Object { $_ })
+    Write-B3nLog "Analyse: $($findings.Count) Artefakte werden bewertet"
+    foreach ($a in $findings) { Measure-B3nArtifact -Artifact $a -Ctx $ctx }
+
+    $vtResults = @{}
+    if ($VirusTotal -and $VirusTotal.ApiKey) {
+        $hashes = New-Object System.Collections.Generic.List[string]
+        foreach ($h in @($target.Sha256)) { if ($h) { $hashes.Add($h) } }
+        foreach ($f in @($findings | Where-Object { $_.TargetMatch -or $_.Severity -ne 'Info' } | Sort-Object Score -Descending)) {
+            $h = Get-B3nFirst $f.Sha256 $(if ($f.FileInfo) { $f.FileInfo.Sha256 })
+            if ($h) { $hashes.Add([string]$h) }
+        }
+        $vtResults = Invoke-B3nVirusTotalLookup -Hashes $hashes.ToArray() -ApiKey $VirusTotal.ApiKey -Max $VirusTotal.Max -PublicApi ([bool]$VirusTotal.Public)
+        foreach ($f in $findings) {
+            $h = Get-B3nFirst $f.Sha256 $(if ($f.FileInfo) { $f.FileInfo.Sha256 })
+            if (-not $h) { continue }
+            $vt = $vtResults[([string]$h).ToUpperInvariant()]
+            if (-not $vt -or $vt.Status -ne 'Found') { continue }
+            $f.VirusTotal = $vt
+            $pts = if ($vt.Malicious -ge 5) { 60 } elseif ($vt.Malicious -ge 1) { 25 } else { 0 }
+            if ($pts) {
+                $f.Reasons = @($f.Reasons) + @(New-B3nReason $pts "VirusTotal: $($vt.Malicious) Engines melden Schadcode$(if ($vt.Label) { " ($($vt.Label))" })")
+                $f.Score = [int]$f.Score + $pts
+                $f.Severity = Get-B3nSeverity $f.Score
+            }
+        }
+    }
+
+    $before = $findings.Count
+    $findings = @(Merge-B3nDuplicateFindings $findings)
+    if ($findings.Count -lt $before) { Write-B3nLog "Analyse: $($before - $findings.Count) gleichartige Funde zusammengefasst" }
+
+    $sevRank = @{ Kritisch = 0; Verdaechtig = 1; Info = 2 }
+    $ordered = @($findings | Sort-Object @{ Expression = { $sevRank[$_.Severity] } }, @{ Expression = { if ($_.TargetMatch) { 0 } else { 1 } } }, @{ Expression = { $_.Score }; Descending = $true }, @{ Expression = { $_.Time } })
+    $i = 0
+    foreach ($f in $ordered) { $i++; $f.Id = 'F{0:D4}' -f $i }
+
+    [pscustomobject]@{
+        Findings   = $ordered
+        Verdict    = Get-B3nVerdict -Findings $ordered -Collection $Collection
+        Timeline   = @(Get-B3nTimeline -Findings $ordered -Meta $Collection.Meta)
+        VirusTotal = @($vtResults.Values)
+        Limits     = @(Get-B3nLimitNotes -Collection $Collection)
+        Counts     = [pscustomobject]@{
+            Kritisch    = @($ordered | Where-Object { $_.Severity -eq 'Kritisch' }).Count
+            Verdaechtig = @($ordered | Where-Object { $_.Severity -eq 'Verdaechtig' }).Count
+            # Info = schwache Hinweise (Score > 0 oder Zielbezug); Inventar = unauffaellig, nur im JSON.
+            Info        = @($ordered | Where-Object { $_.Severity -eq 'Info' -and ($_.Score -gt 0 -or $_.TargetMatch) }).Count
+            Inventar    = @($ordered | Where-Object { $_.Severity -eq 'Info' -and $_.Score -le 0 -and -not $_.TargetMatch }).Count
+        }
+    }
+}

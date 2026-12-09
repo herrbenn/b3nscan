@@ -1,0 +1,591 @@
+﻿<#
+    Collect-System.ps1 - Bereich C: weitere Indikatoren.
+
+    Dateisystem-Sweep (Zeitfenster, Hash-Abgleich, ADS, MotW), laufende Prozesse mit Verbindungen,
+    Konten-/Gruppenaenderungen, Hosts/Proxy/DNS, Defender/Firewall/UAC/WDigest und Persistenz-Ereignisse.
+#>
+
+# Ereignisse lesen, ohne dass ein einzelnes unlesbares Protokoll den ganzen Check abbricht.
+function Read-B3nEventSet {
+    param([string]$LogName, [int[]]$Id, [switch]$AllTime)
+    $ev = $null
+    try { $ev = Get-B3nEvents -LogName $LogName -Id $Id -AllTime:$AllTime }
+    catch { Add-B3nCheckNote "$LogName : $($_.Exception.Message)"; return @() }
+    if ($null -eq $ev) { Add-B3nCheckNote "$LogName nicht vorhanden oder nicht lesbar"; return @() }
+    return @($ev)
+}
+
+# ------------------------------------------------------------------------------------------- Dateisystem-Sweep
+
+$script:B3nPeExtensions = @('.exe', '.dll', '.sys', '.scr', '.com', '.ocx', '.cpl', '.drv', '.efi', '.mui', '.node', '.pyd', '.ax', '.acm', '.winmd', '.tlb', '.ime', '.tsp', '.olb', '.fon', '.mun', '.xll', '.wll', '.flt', '.msstyles', '.api', '.bpl', '.plugin', '.vst3')
+# shortcut: Entwickler-Abhaengigkeiten (node_modules, site-packages ...) werden nicht durchsucht - Supply-Chain-Malware ist nicht Ziel dieser Triage.
+$script:B3nSweepSkipDirs = @('cache', 'code cache', 'gpucache', 'cache_data', 'cachestorage', 'scriptcache', 'grshadercache', 'shadercache', 'dawncache', 'dawngraphitecache', 'dawnwebgpucache', 'definition updates', 'winsxs',
+    'node_modules', '.git', '__pycache__', 'site-packages')
+# Doppelte Endungen in Browser-Erweiterungen (Chrome-ID: 32 Zeichen a-p) sind Build-Artefakte (chunk.zip.js), keine Tarnung.
+$script:B3nDoubleExtBenignPath = '(?i)\\extensions\\[a-p]{32}\\'
+$script:B3nArchiveExtensions = @('.zip', '.7z', '.rar', '.cab')
+$script:B3nDoubleExtRegex = '(?i)\.(pdf|docx?|xlsx?|pptx?|rtf|txt|csv|jpe?g|png|gif|bmp|zip|rar|7z|mp3|mp4|avi|mov|wav|html?)[\s_]*\.(exe|scr|com|pif|bat|cmd|js|jse|vbs|vbe|wsf|hta|lnk|ps1|msi|cpl|jar)$'
+
+function Test-B3nMzHeader {
+    param([string]$Path)
+    try {
+        $fs = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try { return ($fs.ReadByte() -eq 0x4D -and $fs.ReadByte() -eq 0x5A) } finally { $fs.Dispose() }
+    }
+    catch { return $false }
+}
+
+function Get-B3nFileSweep {
+    $cfg = $script:B3nCfg
+    $t = $script:B3nTarget
+
+    $roots = New-Object System.Collections.Generic.List[string]
+    foreach ($u in Get-B3nUserProfiles) {
+        if ($u.IsSystem) { continue }
+        foreach ($sub in 'AppData\Roaming', 'AppData\Local', 'Downloads') { $roots.Add((Join-Path $u.ProfilePath $sub)) }
+    }
+    $roots.Add($env:ProgramData)
+    $roots.Add((Get-B3nFirst $env:PUBLIC "$env:SystemDrive\Users\Public"))
+    $roots.Add("$env:SystemRoot\Temp")
+    $roots.Add("$env:SystemRoot\System32\config\systemprofile\AppData")
+    if ($t.InputPath) {
+        $dir = Split-Path -Parent ([Environment]::ExpandEnvironmentVariables($t.InputPath))
+        if ($dir -and ([IO.Directory]::Exists($dir))) { $roots.Add($dir) }
+    }
+    $targetSizes = @(); if ($t.Info -and $t.Info.Exists) { $targetSizes = @($t.Info.Size) }
+
+    $stack = New-Object System.Collections.Generic.Stack[IO.DirectoryInfo]
+    foreach ($r in $roots) { if ($r -and ([IO.Directory]::Exists($r))) { $stack.Push((New-Object IO.DirectoryInfo $r)) } }
+    $visited = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $candidates = New-Object System.Collections.Generic.List[object]
+    $entries = 0; $dirErrors = 0; $overflow = 0; $noise = 0
+    $maxEntries = [long]$cfg.FileSweepMaxEntries; $maxFiles = [int]$cfg.FileSweepMaxFiles
+
+    while ($stack.Count -gt 0 -and $entries -lt $maxEntries) {
+        $dirInfo = $stack.Pop()
+        if (-not $visited.Add($dirInfo.FullName.TrimEnd('\'))) { continue }
+        try {
+            foreach ($e in $dirInfo.EnumerateFileSystemInfos()) {
+                $entries++
+                if ($entries -ge $maxEntries) { break }
+                if ($e -is [IO.DirectoryInfo]) {
+                    # Junctions/Symlinks (z. B. "Application Data") fuehren sonst zu Schleifen und Doppelzaehlung.
+                    if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                    if ($script:B3nSweepSkipDirs -contains $e.Name.ToLowerInvariant()) { continue }
+                    $stack.Push($e)
+                    continue
+                }
+                $inWin = (Test-B3nInWindow $e.CreationTimeUtc) -or (Test-B3nInWindow $e.LastWriteTimeUtc)
+                $nameHit = Test-B3nTargetName $e.Name
+                $sizeHit = $targetSizes -contains $e.Length
+                if (-not ($inWin -or $nameHit -or $sizeHit)) { continue }
+
+                $reasons = @()
+                if ($nameHit) { $reasons += 'Name wie gemeldete Datei' }
+                if ($sizeHit -and -not $nameHit) {
+                    $quick = Get-B3nFileInfo $e.FullName
+                    if ($quick -and $quick.Sha256 -and $t.Sha256 -contains $quick.Sha256) { $reasons += 'Hash wie gemeldete Datei' }
+                }
+                if ($inWin) {
+                    if ($e.Name -match $script:B3nDoubleExtRegex -and $e.FullName -notmatch $script:B3nDoubleExtBenignPath) { $reasons += 'Doppelte Dateiendung' }
+                    # Inhaltspruefungen (MZ, ADS) kosten je Datei einen Zugriff: nur in Eintritts-/Ablageorten. Sonst nur Programmdateien nach Endung.
+                    if (Get-B3nDropZone $e.FullName) {
+                        if (Test-B3nInterestingExtension $e.Name) { $reasons += 'Ausfuehrbarer/skriptfaehiger Dateityp im Zeitfenster' }
+                        elseif ($e.Length -ge 64 -and (Test-B3nMzHeader $e.FullName)) { $reasons += 'PE-Datei (MZ) im Zeitfenster' }
+                        if (@(Get-B3nStreams -Path $e.FullName -Info $null).Count) { $reasons += 'Alternate Data Stream' }
+                    }
+                    elseif ($script:B3nPeExtensions -contains $e.Extension.ToLowerInvariant()) { $reasons += 'Programmdatei im Zeitfenster' }
+                }
+                if (-not $reasons.Count) { if ($inWin) { $noise++ }; continue }
+                if ($candidates.Count -ge $maxFiles -and -not ($nameHit -or $sizeHit)) { $overflow++; continue }
+                $candidates.Add(@{ Path = $e.FullName; Reasons = $reasons; Created = $e.CreationTimeUtc; Modified = $e.LastWriteTimeUtc })
+            }
+        }
+        catch { $dirErrors++ }
+    }
+
+    if ($entries -ge $maxEntries) { Set-B3nCheckStatus 'Partial' "Obergrenze von $maxEntries Verzeichniseintraegen erreicht - Sweep unvollstaendig" }
+    if ($overflow) { Set-B3nCheckStatus 'Partial' "$overflow weitere auffaellige Dateien wegen Obergrenze ($maxFiles) nicht ausgewertet" }
+    if ($dirErrors) { Add-B3nCheckNote "$dirErrors Verzeichnisse nicht (vollstaendig) lesbar" }
+    Add-B3nCheckNote "$entries Eintraege geprueft, $($candidates.Count) auffaellig, $noise unauffaellige Dateiaenderungen im Zeitfenster ignoriert"
+
+    $inputPath = if ($t.InputPath) { [Environment]::ExpandEnvironmentVariables($t.InputPath).ToLowerInvariant() } else { $null }
+    $dropped = 0
+    foreach ($c in $candidates) {
+        # Programmdateien ausserhalb der Ablageorte: erst Signatur pruefen, die teure Vollanalyse (ACL, ADS) nur fuer unsignierte.
+        if ((@($c.Reasons) -join '|') -eq 'Programmdatei im Zeitfenster') {
+            $quick = Get-B3nFileInfo -Path $c.Path
+            if ($quick -and $quick.SigStatus -eq 'Valid' -and -not ($quick.Sha256 -and $t.Sha256 -contains $quick.Sha256)) { $dropped++; continue }
+        }
+        $info = Get-B3nFileInfo -Path $c.Path -Full
+        if (-not $info -or -not $info.Exists) { continue }
+        $ext = [IO.Path]::GetExtension($c.Path).ToLowerInvariant()
+        $flags = @()
+        $isTarget = $false
+        if ($info.Sha256 -and $t.Sha256 -contains $info.Sha256) {
+            $isTarget = $true
+            if ($c.Path.ToLowerInvariant() -ne $inputPath) { $flags += 'TargetHashCopy'; Add-B3nTargetCopy $info }
+        }
+        if ($info.IsPE -and $script:B3nPeExtensions -notcontains $ext) { $flags += $(if ($ext -eq '.tmp') { 'PeTempFile' } else { 'ExtensionMismatchPE' }) }
+        if ([IO.Path]::GetFileName($c.Path) -match $script:B3nDoubleExtRegex -and $c.Path -notmatch $script:B3nDoubleExtBenignPath) { $flags += 'DoubleExtension' }
+        if ($info.Hidden -and ($info.IsPE -or (Test-B3nInterestingExtension $c.Path))) { $flags += 'HiddenFile' }
+        if (@($info.Streams).Count) { $flags += 'AdsNonStandard' }
+        if (@($info.Streams | Where-Object { $_.IsPE }).Count) { $flags += 'AdsExecutable' }
+        $isTarget = $isTarget -or (Test-B3nTargetName ([IO.Path]::GetFileName($c.Path)))
+        # Ohne eigenes Merkmal und Zielbezug nur nicht gueltig signierten Code melden; signierte Updates/Installationen sind Alltag.
+        if (-not $flags.Count -and -not $isTarget) {
+            $code = $info.IsPE -or ((Test-B3nInterestingExtension $c.Path) -and $script:B3nArchiveExtensions -notcontains $ext)
+            if (-not $code -or $info.SigStatus -eq 'Valid') { $dropped++; continue }
+        }
+        if ($info.ZoneId -ge 3) { $flags += 'MarkOfTheWeb' }
+        New-B3nArtifact -Check 'FileSweep' -Category FileSystem -Title "Datei: $([IO.Path]::GetFileName($c.Path))" -Name ([IO.Path]::GetFileName($c.Path)) `
+            -Time $c.Created -TimeKind 'Datei angelegt (Dateisystem)' -ExtraTimes @(New-B3nTime $c.Modified 'Datei geaendert') `
+            -User $info.Owner -Path $c.Path -Location (Split-Path -Parent $c.Path) -Flags $flags -FileInfo $info -Sha256 $info.Sha256 `
+            -Urls @($info.HostUrl, $info.ReferrerUrl) -ExecEvidence $(if ($isTarget) { 'Weak' } else { '' }) `
+            -Details @{ Grund = $c.Reasons; Streams = @($info.Streams | ForEach-Object { "$($_.Name) ($($_.Length) Bytes$(if ($_.IsPE) { ', PE' }))" }); ZoneId = $info.ZoneId } `
+            -Remediation ([pscustomobject]@{ Type = 'FileQuarantine'; Path = $c.Path })
+    }
+    if ($dropped) { Add-B3nCheckNote "$dropped gueltig signierte bzw. unauffaellige Dateien nicht gemeldet" }
+}
+
+# ------------------------------------------------------------------------------------------- Prozesse
+
+function Get-B3nProcesses {
+    $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+    $byPid = @{}
+    foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
+
+    $conns = @{}
+    try {
+        # Nicht per -State filtern: fehlt ein Zustand (z. B. kein SynSent), wirft das Cmdlet und alle Verbindungen gingen verloren.
+        foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { [string]$_.State -in 'Established', 'SynSent' })) {
+            if ($c.RemoteAddress -match '^(127\.|0\.0\.0\.0$|::1$|::$)') { continue }
+            $owner = [int]$c.OwningProcess
+            if (-not $conns.ContainsKey($owner)) { $conns[$owner] = New-Object System.Collections.Generic.List[string] }
+            $conns[$owner].Add("$($c.RemoteAddress):$($c.RemotePort) ($($c.State))")
+        }
+    }
+    catch { Add-B3nCheckNote "Get-NetTCPConnection: $($_.Exception.Message)" }
+
+    foreach ($p in $procs) {
+        $img = $p.ExecutablePath
+        if (-not $img) { continue }   # Leerlauf/System/geschuetzte Prozesse ohne lesbaren Pfad
+        $parent = $byPid[[int]$p.ParentProcessId]
+        # PID-Wiederverwendung: ein "Elternprozess", der nach dem Kind gestartet wurde, ist nicht der echte Elternprozess.
+        $parentValid = $parent -and $parent.CreationDate -and $p.CreationDate -and $parent.CreationDate -le $p.CreationDate
+        $parentPath = if ($parentValid) { Get-B3nFirst $parent.ExecutablePath $parent.Name } else { $null }
+        $info = Get-B3nFileInfo $img
+        $keep = (Test-B3nKeepProcess $img $p.CommandLine $parentPath) -or
+            ($info -and $info.Exists -and $info.SigStatus -and $info.SigStatus -notin 'Valid', 'NotChecked')
+        if (-not $keep) { continue }
+
+        $user = $null
+        try {
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
+            if ($o.ReturnValue -eq 0) { $user = "$($o.Domain)\$($o.User)" }
+        }
+        catch { }
+        $flags = @('RunningProcess')
+        if ((Test-B3nOfficeParent $parentPath) -and (Test-B3nLolbin $img)) { $flags += 'OfficeChildProcess' }
+        $c = $conns[[int]$p.ProcessId]
+        if ($c) { $flags += 'NetworkConnection' }
+        if (-not $parentValid) { $flags += 'ParentExited' }
+        $r = Resolve-B3nCommand $p.CommandLine
+        New-B3nArtifact -Check 'Process' -Category Execution -ExecEvidence Strong `
+            -Title "Laufender Prozess: $($p.Name) (PID $($p.ProcessId))" -Name $p.Name -Time $p.CreationDate -TimeKind 'Prozess gestartet' `
+            -User $user -Path $img -CommandLine $p.CommandLine -Location "PID $($p.ProcessId)" -Flags $flags `
+            -FileInfo $info -ArgFiles (Get-B3nArgFileInfos $r) -Urls $r.Urls `
+            -Details @{ ProcessId = $p.ProcessId; ParentProcessId = $p.ParentProcessId; Parent = $parentPath
+                ParentCommandLine = $(if ($parentValid) { $parent.CommandLine }); Connections = $(if ($c) { $c.ToArray() } else { @() }) } `
+            -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Prozess beenden (nach Sicherung von Speicherabbild/Datei): Stop-Process -Id $($p.ProcessId) -Force" })
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Konten und Gruppen
+
+function Get-B3nAccountChanges {
+    $adminSid = 'S-1-5-32-544'
+    try {
+        foreach ($u in Get-LocalUser -ErrorAction Stop) {
+            if (-not $u.Enabled) { continue }
+            $flags = @('LocalUser')
+            if (Test-B3nInWindow (ConvertTo-B3nUtc $u.PasswordLastSet)) { $flags += 'LocalUserNewInWindow' }
+            if ($u.Name.EndsWith('$')) { $flags += 'LocalUserDollar' }
+            New-B3nArtifact -Check 'LocalUser' -Category System -Title "Aktives lokales Konto: $($u.Name)" -Name $u.Name `
+                -Time $u.PasswordLastSet -TimeKind 'Kennwort zuletzt gesetzt' -ExtraTimes @(New-B3nTime $u.LastLogon 'Letzte Anmeldung') `
+                -User $u.Name -Location 'Lokale Benutzer' -Flags $flags -Details @{ Sid = [string]$u.SID; Description = $u.Description }
+        }
+    }
+    catch { Add-B3nCheckNote "Get-LocalUser: $($_.Exception.Message) (z. B. Domaenencontroller)" }
+
+    $members = @()
+    try { $members = @(Get-LocalGroupMember -SID $adminSid -ErrorAction Stop | ForEach-Object { "$($_.Name) ($($_.ObjectClass), $($_.PrincipalSource))" }) }
+    catch {
+        # Bekannter Fehler bei verwaisten SIDs / Azure-AD-Mitgliedern: Fallback ueber ADSI (WinNT-Provider).
+        try {
+            $groupName = ((New-Object Security.Principal.SecurityIdentifier $adminSid).Translate([Security.Principal.NTAccount]).Value -split '\\')[-1]
+            $grp = [ADSI]"WinNT://./$groupName,group"
+            $members = @($grp.Invoke('Members') | ForEach-Object { $_.GetType().InvokeMember('ADsPath', 'GetProperty', $null, $_, $null) -replace '^WinNT://', '' })
+        }
+        catch { Add-B3nCheckNote "Administratoren-Gruppe nicht lesbar: $($_.Exception.Message)" }
+    }
+    foreach ($m in $members) {
+        New-B3nArtifact -Check 'LocalAdmins' -Category System -Title "Mitglied der lokalen Administratoren: $m" -Name $m -User $m -Location 'Lokale Gruppe Administratoren' -Flags 'LocalAdminMember'
+    }
+
+    foreach ($e in Read-B3nEventSet -LogName 'Security' -Id 4720, 4722, 4726, 4728, 4732, 4756) {
+        $x = ConvertFrom-B3nEvent $e
+        $d = $x.Data
+        $actor = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
+        if ($x.Id -in 4720, 4722, 4726) {
+            $what = @{ 4720 = 'Benutzerkonto angelegt'; 4722 = 'Benutzerkonto aktiviert'; 4726 = 'Benutzerkonto geloescht' }[[int]$x.Id]
+            $flag = @{ 4720 = 'NewLocalUser'; 4722 = 'UserEnabled'; 4726 = 'UserDeleted' }[[int]$x.Id]
+            New-B3nArtifact -Check "Event$($x.Id)" -Category System -Title "$($what): $($d['TargetDomainName'])\$($d['TargetUserName'])" -Name $d['TargetUserName'] `
+                -Time $x.TimeUtc -TimeKind $what -User $actor -Location "Security/$($x.Id)" -Flags $flag -Details @{ TargetSid = $d['TargetSid']; Durch = $actor }
+        }
+        else {
+            $groupSid = [string]$d['TargetSid']
+            $isAdmin = $groupSid -eq $adminSid -or $groupSid -match '-(512|518|519)$'
+            $member = Get-B3nFirst $d['MemberName'] (Resolve-B3nSid $d['MemberSid'])
+            New-B3nArtifact -Check "Event$($x.Id)" -Category System -Title "Gruppenmitglied hinzugefuegt: $member -> $($d['TargetDomainName'])\$($d['TargetUserName'])" `
+                -Name $member -Time $x.TimeUtc -TimeKind 'Gruppenmitglied hinzugefuegt' -User $actor -Location "Security/$($x.Id)" `
+                -Flags $(if ($isAdmin) { 'AdminGroupAdd' } else { 'GroupAdd' }) -Details @{ Group = $d['TargetUserName']; GroupSid = $groupSid; MemberSid = $d['MemberSid']; Durch = $actor }
+        }
+    }
+
+    # Protokoll-Loeschungen sind selten und unabhaengig vom Zeitfenster relevant (Anti-Forensik).
+    foreach ($spec in @(@{ Log = 'Security'; Id = 1102 }, @{ Log = 'System'; Id = 104 })) {
+        foreach ($e in Read-B3nEventSet -LogName $spec.Log -Id $spec.Id -AllTime) {
+            $x = ConvertFrom-B3nEvent $e
+            if ($x.Provider -notlike '*Eventlog*') { continue }
+            $subject = "$($x.Data['SubjectDomainName'])\$($x.Data['SubjectUserName'])".Trim('\')
+            $user = Get-B3nFirst $subject (Resolve-B3nSid $x.UserSid)
+            $cleared = Get-B3nFirst $x.Data['Channel'] $spec.Log
+            New-B3nArtifact -Check "Event$($spec.Id)" -Category System -Title "Ereignisprotokoll geloescht: $cleared" -Name $cleared `
+                -Time $x.TimeUtc -TimeKind 'Protokoll geloescht' -User $user -Location "$($spec.Log)/$($spec.Id)" -Flags 'LogCleared'
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Hosts, Proxy, DNS
+
+function Get-B3nNetworkConfig {
+    $tcpRel = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+    $tcp = Get-B3nRegKey HKLM $tcpRel
+    $dbRaw = [string](Get-B3nRegValue $tcp 'DataBasePath')
+    $default = "$env:SystemRoot\System32\drivers\etc"
+    $dbPath = if ($dbRaw) { [Environment]::ExpandEnvironmentVariables($dbRaw).TrimEnd('\') } else { $default }
+    if ($dbPath -ne $default) {
+        New-B3nArtifact -Check 'Hosts' -Category System -Title "Pfad der hosts-Datei umgeleitet: $dbPath" -Name 'DataBasePath' -Time $tcp.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+            -Path $dbPath -CommandLine $dbRaw -Location "HKLM\$tcpRel" -Flags 'HostsPathRedirected' `
+            -Remediation (New-B3nRegHint -Type RegistryValueSet -Hive HKLM -SubPath $tcpRel -ValueName 'DataBasePath' -Data '%SystemRoot%\System32\drivers\etc')
+    }
+    $hosts = Join-Path $dbPath 'hosts'
+    if ([IO.File]::Exists($hosts)) {
+        $file = Get-Item -LiteralPath $hosts -Force
+        $secRegex = '(?i)(microsoft|windowsupdate|windows\.com|msftncsi|defender|smartscreen|virustotal|kaspersky|eset|sophos|avast|avg\.com|mcafee|symantec|norton|bitdefender|malwarebytes|trendmicro|f-secure|gdata|clamav|safebrowsing|crowdstrike|sentinelone)'
+        foreach ($line in (Get-Content -LiteralPath $hosts -ErrorAction Stop)) {
+            $l = ($line -replace '#.*$', '').Trim()
+            if (-not $l) { continue }
+            $parts = @($l -split '\s+')
+            if ($parts.Count -lt 2) { continue }
+            $names = @($parts[1..($parts.Count - 1)])
+            if (@($names | Where-Object { $_ -notin 'localhost', 'localhost.localdomain' }).Count -eq 0) { continue }
+            $flags = @('HostsEntry'); if (@($names -match $secRegex).Count) { $flags += 'HostsSecurityDomain' }
+            New-B3nArtifact -Check 'Hosts' -Category System -Title "hosts-Eintrag: $l" -Name ($names -join ' ') -Time $file.LastWriteTimeUtc -TimeKind 'hosts-Datei geaendert' `
+                -Path $hosts -CommandLine $l -Location $hosts -Flags $flags -Details @{ Adresse = $parts[0]; Namen = $names } `
+                -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Zeile '$l' aus $hosts entfernen (vorher Kopie anlegen)." })
+        }
+    }
+
+    # Proxy je Benutzer und maschinenweit (WinINet).
+    $isRel = 'Microsoft\Windows\CurrentVersion\Internet Settings'
+    foreach ($root in Get-B3nRegRoots) {
+        $rel = "$($root.Soft)\$isRel"
+        $k = Get-B3nRegKey $root.Hive (Get-B3nRegFull $root $rel)
+        if (-not $k) { continue }
+        $loc = "$($root.Hive)\$(Get-B3nRegFull $root $rel)"
+        $server = [string](Get-B3nRegValue $k 'ProxyServer')
+        if ((Get-B3nRegValue $k 'ProxyEnable') -eq 1 -and $server) {
+            $flags = @('ProxyEnabled'); if ($server -match '(?i)(^|=|;)(127\.\d+\.\d+\.\d+|localhost|\[?::1\]?)(:|$)') { $flags += 'ProxyLocal' }
+            New-B3nArtifact -Check 'Proxy' -Category System -Title "Proxy aktiv: $server" -Name 'ProxyServer' -Time $k.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -User (Get-B3nUserLabel $root.User) -CommandLine $server -Location $loc -Flags $flags -Details @{ ProxyOverride = Get-B3nRegValue $k 'ProxyOverride' } `
+                -Remediation (New-B3nRegHint -Type RegistryValueSet -Hive $root.Hive -UserEntry $root.User -SubPath $rel -ValueName 'ProxyEnable' -Data 0)
+        }
+        $pac = [string](Get-B3nRegValue $k 'AutoConfigURL')
+        if ($pac) {
+            New-B3nArtifact -Check 'Proxy' -Category System -Title "Proxy-Autokonfiguration (PAC): $pac" -Name 'AutoConfigURL' -Time $k.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -User (Get-B3nUserLabel $root.User) -CommandLine $pac -Location $loc -Flags 'ProxyAutoConfig' -Urls @($pac) `
+                -Remediation (New-B3nRegHint -Type RegistryValueDelete -Hive $root.Hive -UserEntry $root.User -SubPath $rel -ValueName 'AutoConfigURL')
+        }
+    }
+
+    # WinHTTP-Proxy (Dienste, Updates). Binaerformat: DWORD Groesse, DWORD Zaehler, DWORD Flags (2 = Proxy), DWORD Laenge, ASCII-Proxy, ...
+    $whRel = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections'
+    $wh = Get-B3nRegKey HKLM $whRel
+    $blob = Get-B3nRegValue $wh 'WinHttpSettings'
+    if ($blob -is [byte[]] -and $blob.Length -ge 16) {
+        $flagsVal = [BitConverter]::ToInt32($blob, 8)
+        $len = [BitConverter]::ToInt32($blob, 12)
+        if (($flagsVal -band 2) -and $len -gt 0 -and 16 + $len -le $blob.Length) {
+            $proxy = [Text.Encoding]::ASCII.GetString($blob, 16, $len)
+            New-B3nArtifact -Check 'Proxy' -Category System -Title "WinHTTP-Proxy gesetzt: $proxy" -Name 'WinHttpSettings' -Time $wh.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -User 'System (WinHTTP)' -CommandLine $proxy -Location "HKLM\$whRel" -Flags 'WinHttpProxy' `
+                -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = 'Pruefen und ggf. zuruecksetzen: netsh winhttp reset proxy' })
+        }
+    }
+
+    # Statisch eingetragene DNS-Server (per DHCP bezogene stehen in DhcpNameServer und sind unauffaellig).
+    $adapters = @{}
+    try { foreach ($a in Get-NetAdapter -IncludeHidden -ErrorAction Stop) { $adapters[([string]$a.InterfaceGuid).ToUpperInvariant()] = "$($a.Name) ($($a.InterfaceDescription))" } } catch { }
+    foreach ($rel in $tcpRel, 'SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters') {
+        $base = Get-B3nRegKey HKLM $rel
+        $ns = [string](Get-B3nRegValue $base 'NameServer')
+        if ($ns.Trim()) {
+            New-B3nArtifact -Check 'DNS' -Category System -Title "Globaler DNS-Server statisch: $ns" -Name 'NameServer' -Time $base.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -CommandLine $ns -Location "HKLM\$rel" -Flags 'DnsStatic'
+        }
+        $ifs = Get-B3nRegKey HKLM "$rel\Interfaces"
+        foreach ($g in @($ifs.SubKeys)) {
+            if (-not $g) { continue }
+            $k = Get-B3nRegKey HKLM "$rel\Interfaces\$g"
+            $ns = [string](Get-B3nRegValue $k 'NameServer')
+            if (-not $ns.Trim()) { continue }
+            $name = Get-B3nFirst $adapters[$g.ToUpperInvariant()] $g
+            New-B3nArtifact -Check 'DNS' -Category System -Title "Statischer DNS-Server auf $($name): $ns" -Name $g -Time $k.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -CommandLine $ns -Location "HKLM\$rel\Interfaces\$g" -Flags 'DnsStatic' -Details @{ Adapter = $name }
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Defender, Firewall, UAC, WDigest
+
+function Get-B3nSecurityConfig {
+    $thirdAv = @(); $thirdFw = @()
+    try {
+        $thirdAv = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop | Where-Object { $_.displayName -notmatch '(?i)defender' } | ForEach-Object { $_.displayName })
+        $thirdFw = @(Get-CimInstance -Namespace 'root\SecurityCenter2' -ClassName FirewallProduct -ErrorAction Stop | ForEach-Object { $_.displayName })
+    }
+    catch { Add-B3nCheckNote 'SecurityCenter2 nicht verfuegbar (Server) - Drittanbieter-AV unbekannt' }
+    $avNote = if ($thirdAv.Count) { "Drittanbieter-AV: $($thirdAv -join ', ')" } else { $null }
+
+    $mpStatus = $null
+    try { $mpStatus = Get-MpComputerStatus -ErrorAction Stop } catch { Add-B3nCheckNote "Get-MpComputerStatus: $($_.Exception.Message)" }
+    if ($mpStatus) {
+        $mode = [string]$mpStatus.AMRunningMode
+        if (-not $mpStatus.RealTimeProtectionEnabled) {
+            New-B3nArtifact -Check 'Defender' -Category System -Title 'Defender-Echtzeitschutz ist aus' -Name 'RealTimeProtectionEnabled' -Location 'Get-MpComputerStatus' `
+                -Flags $(if ($thirdAv.Count) { 'DefenderOffThirdPartyAv' } else { 'DefenderRtpOff' }) -Details @{ AMRunningMode = $mode; Hinweis = $avNote }
+        }
+        if ($mode -match '(?i)passive|edr' -and -not $thirdAv.Count) {
+            New-B3nArtifact -Check 'Defender' -Category System -Title "Defender laeuft im Modus '$mode'" -Name 'AMRunningMode' -Location 'Get-MpComputerStatus' -Flags 'DefenderPassive'
+        }
+        if ($mode -eq 'Normal' -and $mpStatus.PSObject.Properties['IsTamperProtected'] -and -not $mpStatus.IsTamperProtected) {
+            New-B3nArtifact -Check 'Defender' -Category System -Title 'Defender-Manipulationsschutz (Tamper Protection) ist aus' -Name 'IsTamperProtected' -Location 'Get-MpComputerStatus' -Flags 'TamperProtectionOff'
+        }
+    }
+
+    $pref = $null
+    try { $pref = Get-MpPreference -ErrorAction Stop } catch { Add-B3nCheckNote "Get-MpPreference: $($_.Exception.Message)" }
+    if ($pref) {
+        $exKeyTime = @{}
+        foreach ($kind in 'Paths', 'Extensions', 'Processes', 'IpAddresses') {
+            $k = Get-B3nRegKey HKLM "SOFTWARE\Microsoft\Windows Defender\Exclusions\$kind"
+            $exKeyTime[$kind] = if ($k) { $k.LastWriteUtc } else { $null }
+        }
+        $targetPaths = @($script:B3nTarget.Paths)
+        $targetExts = @($script:B3nTarget.Names | ForEach-Object { [IO.Path]::GetExtension($_).TrimStart('.') } | Where-Object { $_ })
+        $specs = @(
+            @{ Prop = 'ExclusionPath'; Kind = 'Path'; Reg = 'Paths' }, @{ Prop = 'ExclusionExtension'; Kind = 'Extension'; Reg = 'Extensions' },
+            @{ Prop = 'ExclusionProcess'; Kind = 'Process'; Reg = 'Processes' }, @{ Prop = 'ExclusionIpAddress'; Kind = 'IpAddress'; Reg = 'IpAddresses' })
+        foreach ($s in $specs) {
+            foreach ($v in @($pref.($s.Prop))) {
+                if (-not $v -or $v -match '^N/A') { continue }
+                $flags = @('DefenderExclusion')
+                $exp = [Environment]::ExpandEnvironmentVariables([string]$v).TrimEnd('\').ToLowerInvariant()
+                if ($s.Kind -eq 'Path') {
+                    if ($exp -match '^[a-z]:$' -or $exp -eq '*' -or $exp -match '\\(users|programdata|windows|temp|appdata|downloads|public)(\\local|\\roaming|\\temp)?$' -or $exp -match '^%') { $flags += 'DefenderExclusionBroad' }
+                    if (@($targetPaths | Where-Object { $_ -eq $exp -or $_.StartsWith($exp + '\') }).Count) { $flags += 'DefenderExclusionCoversTarget' }
+                }
+                elseif ($s.Kind -eq 'Extension') {
+                    $e = $exp.TrimStart('*').TrimStart('.')
+                    if ($e -in 'exe', 'dll', 'ps1', 'bat', 'cmd', 'vbs', 'js', 'hta', 'scr', 'msi', 'lnk') { $flags += 'DefenderExclusionBroad' }
+                    if ($targetExts -contains $e) { $flags += 'DefenderExclusionCoversTarget' }
+                }
+                elseif ($s.Kind -eq 'Process') {
+                    if (Test-B3nTargetText $exp) { $flags += 'DefenderExclusionCoversTarget' }
+                    if (Test-B3nLolbin $exp) { $flags += 'DefenderExclusionBroad' }
+                }
+                New-B3nArtifact -Check 'DefenderExclusion' -Category System -Title "Defender-Ausnahme ($($s.Kind)): $v" -Name ([string]$v) `
+                    -Time $exKeyTime[$s.Reg] -TimeKind 'Ausnahmeliste zuletzt geaendert' -Path $(if ($s.Kind -in 'Path', 'Process') { [string]$v }) `
+                    -Location "Defender\Exclusions\$($s.Reg)" -Flags $flags `
+                    -Remediation ([pscustomobject]@{ Type = 'DefenderExclusionRemove'; Kind = $s.Kind; Value = [string]$v })
+            }
+        }
+        foreach ($name in 'DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableIOAVProtection', 'DisableScriptScanning', 'DisableBlockAtFirstSeen', 'DisableIntrusionPreventionSystem') {
+            if ($pref.PSObject.Properties[$name] -and $pref.$name -eq $true) {
+                New-B3nArtifact -Check 'Defender' -Category System -Title "Defender-Einstellung $name = True" -Name $name -Location 'Get-MpPreference' `
+                    -Flags $(if ($thirdAv.Count -and $name -eq 'DisableRealtimeMonitoring') { 'DefenderOffThirdPartyAv' } else { 'DefenderFeatureDisabled' }) -Details @{ Hinweis = $avNote } `
+                    -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Set-MpPreference -$name `$false (nur wirksam, wenn nicht per Richtlinie/Tamper Protection gesteuert)" })
+            }
+        }
+    }
+
+    $polRel = 'SOFTWARE\Policies\Microsoft\Windows Defender'
+    foreach ($spec in @(@{ Rel = $polRel; Names = @('DisableAntiSpyware', 'DisableAntiVirus') }, @{ Rel = "$polRel\Real-Time Protection"; Names = @('DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableOnAccessProtection', 'DisableScanOnRealtimeEnable') })) {
+        $k = Get-B3nRegKey HKLM $spec.Rel
+        foreach ($n in $spec.Names) {
+            if ((Get-B3nRegValue $k $n) -eq 1) {
+                New-B3nArtifact -Check 'Defender' -Category System -Title "Defender per Richtlinie deaktiviert: $n = 1" -Name $n -Time $k.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                    -Location "HKLM\$($spec.Rel)" -Flags $(if ($thirdAv.Count) { 'DefenderOffThirdPartyAv' } else { 'DefenderDisabledByPolicy' }) -Details @{ Hinweis = $avNote } `
+                    -Remediation (New-B3nRegHint -Type RegistryValueDelete -Hive HKLM -SubPath $spec.Rel -ValueName $n)
+            }
+        }
+    }
+
+    try {
+        foreach ($fp in Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) {
+            if ([string]$fp.Enabled -eq 'False') {
+                New-B3nArtifact -Check 'Firewall' -Category System -Title "Windows-Firewall-Profil '$($fp.Name)' ist aus" -Name $fp.Name -Location 'Get-NetFirewallProfile (ActiveStore)' `
+                    -Flags $(if ($thirdFw.Count) { 'FirewallOffThirdParty' } else { 'FirewallProfileOff' }) -Details @{ DrittanbieterFirewall = $thirdFw } `
+                    -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Set-NetFirewallProfile -Profile $($fp.Name) -Enabled True (Richtlinien pruefen)" })
+            }
+        }
+    }
+    catch { Add-B3nCheckNote "Get-NetFirewallProfile: $($_.Exception.Message)" }
+
+    $uacRel = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+    $uac = Get-B3nRegKey HKLM $uacRel
+    foreach ($spec in @(
+            @{ Name = 'EnableLUA'; Bad = 0; Good = 1; Flag = 'UacDisabled'; Title = 'UAC ist deaktiviert (EnableLUA = 0)' },
+            @{ Name = 'ConsentPromptBehaviorAdmin'; Bad = 0; Good = 5; Flag = 'UacNoPrompt'; Title = 'UAC erhoeht Administratoren ohne Rueckfrage (ConsentPromptBehaviorAdmin = 0)' },
+            @{ Name = 'LocalAccountTokenFilterPolicy'; Bad = 1; Good = 0; Flag = 'LocalAccountTokenFilter'; Title = 'Remote-UAC fuer lokale Konten aus (LocalAccountTokenFilterPolicy = 1)' })) {
+        $v = Get-B3nRegValue $uac $spec.Name
+        if ($null -ne $v -and [int]$v -eq $spec.Bad) {
+            New-B3nArtifact -Check 'UAC' -Category System -Title $spec.Title -Name $spec.Name -Time $uac.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' `
+                -Location "HKLM\$uacRel" -Flags $spec.Flag -Remediation (New-B3nRegHint -Type RegistryValueSet -Hive HKLM -SubPath $uacRel -ValueName $spec.Name -Data $spec.Good)
+        }
+    }
+
+    $wdRel = 'SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest'
+    $wd = Get-B3nRegKey HKLM $wdRel
+    if ((Get-B3nRegValue $wd 'UseLogonCredential') -eq 1) {
+        New-B3nArtifact -Check 'WDigest' -Category System -Title 'WDigest speichert Klartext-Kennwoerter (UseLogonCredential = 1)' -Name 'UseLogonCredential' `
+            -Time $wd.LastWriteUtc -TimeKind 'Schluessel zuletzt geaendert' -Location "HKLM\$wdRel" -Flags 'WDigestEnabled' `
+            -Remediation (New-B3nRegHint -Type RegistryValueSet -Hive HKLM -SubPath $wdRel -ValueName 'UseLogonCredential' -Data 0)
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Persistenz-Ereignisse
+
+# Extrahiert Exec-Aktionen aus dem Task-XML eines 4698/4702-Ereignisses.
+function Get-B3nTaskXmlActions {
+    param([string]$Xml)
+    if (-not $Xml) { return @() }
+    $doc = New-Object Xml.XmlDocument
+    $doc.XmlResolver = $null
+    try { $doc.LoadXml($Xml) } catch { return @() }
+    @($doc.SelectNodes("//$(Get-B3nX 'Exec')") | ForEach-Object {
+            $cmd = [string](Get-B3nXmlText $_ (Get-B3nX 'Command'))
+            ("`"$($cmd.Trim('"'))`" $(Get-B3nXmlText $_ (Get-B3nX 'Arguments'))").Trim()
+        })
+}
+
+function Get-B3nPersistenceEvents {
+    # Dienstinstallationen
+    foreach ($e in Read-B3nEventSet -LogName 'System' -Id 7045) {
+        $x = ConvertFrom-B3nEvent $e
+        if ($x.Provider -notlike '*Service Control Manager*') { continue }
+        $d = $x.Data
+        $r = Resolve-B3nCommand $d['ImagePath']
+        New-B3nArtifact -Check 'Event7045' -Category Persistence -Title "Dienst installiert (7045): $($d['ServiceName'])" -Name $d['ServiceName'] `
+            -Time $x.TimeUtc -TimeKind 'Dienst installiert' -User (Get-B3nFirst $d['AccountName'] (Resolve-B3nSid $x.UserSid)) -Path $r.Exe -CommandLine $d['ImagePath'] `
+            -Location 'System/7045' -Flags 'ServiceInstalledEvent' -FileInfo (Get-B3nFileInfoIfRelevant $r.Exe -Always) -ArgFiles (Get-B3nArgFileInfos $r) -Urls $r.Urls `
+            -Details @{ ServiceType = $d['ServiceType']; StartType = $d['StartType']; InstalledBy = Resolve-B3nSid $x.UserSid }
+    }
+    foreach ($e in Read-B3nEventSet -LogName 'Security' -Id 4697, 4698, 4699, 4702) {
+        $x = ConvertFrom-B3nEvent $e
+        $d = $x.Data
+        $actor = "$($d['SubjectDomainName'])\$($d['SubjectUserName'])"
+        if ($x.Id -eq 4697) {
+            $r = Resolve-B3nCommand $d['ServiceFileName']
+            New-B3nArtifact -Check 'Event4697' -Category Persistence -Title "Dienst installiert (4697): $($d['ServiceName'])" -Name $d['ServiceName'] `
+                -Time $x.TimeUtc -TimeKind 'Dienst installiert' -User $actor -Path $r.Exe -CommandLine $d['ServiceFileName'] -Location 'Security/4697' `
+                -Flags 'ServiceInstalledEvent' -FileInfo (Get-B3nFileInfoIfRelevant $r.Exe -Always) -ArgFiles (Get-B3nArgFileInfos $r) -Urls $r.Urls `
+                -Details @{ ServiceAccount = $d['ServiceAccount']; StartType = $d['ServiceStartType'] }
+            continue
+        }
+        $flag = @{ 4698 = 'TaskCreatedEvent'; 4699 = 'TaskDeletedEvent'; 4702 = 'TaskUpdatedEvent' }[[int]$x.Id]
+        $what = @{ 4698 = 'Aufgabe angelegt'; 4699 = 'Aufgabe geloescht'; 4702 = 'Aufgabe geaendert' }[[int]$x.Id]
+        $content = Get-B3nFirst $d['TaskContent'] $d['TaskContentNew']
+        $actions = @(Get-B3nTaskXmlActions $content)
+        if (-not $actions.Count) { $actions = @($null) }
+        foreach ($a in $actions) {
+            $r = Resolve-B3nCommand $a
+            New-B3nArtifact -Check "Event$($x.Id)" -Category Persistence -Title "$what ($($x.Id)): $($d['TaskName'])" -Name $d['TaskName'] `
+                -Time $x.TimeUtc -TimeKind $what -User $actor -Path $r.Exe -CommandLine $a -Text $content -Location "Security/$($x.Id)" -Flags $flag `
+                -FileInfo (Get-B3nFileInfoIfRelevant $r.Exe) -ArgFiles (Get-B3nArgFileInfos $r) -Urls $r.Urls
+        }
+    }
+
+    # Aufgabenplanung (Operational): 106 registriert, 141 geloescht, 200 Aktion gestartet (= Ausfuehrungsnachweis).
+    foreach ($e in Read-B3nEventSet -LogName 'Microsoft-Windows-TaskScheduler/Operational' -Id 106, 141, 200) {
+        $x = ConvertFrom-B3nEvent $e
+        $d = $x.Data
+        if ($x.Id -eq 200) {
+            $action = [string]$d['ActionName']
+            if (-not (Test-B3nKeepProcess $action $action '')) { continue }
+            New-B3nArtifact -Check 'TaskEvent200' -Category Execution -ExecEvidence Strong -Title "Aufgabe hat Aktion gestartet: $($d['TaskName'])" -Name ([IO.Path]::GetFileName($action)) `
+                -Time $x.TimeUtc -TimeKind 'Aktion gestartet' -Path $action -Location 'TaskScheduler/200' -Flags 'TaskActionStarted' `
+                -FileInfo (Get-B3nFileInfoIfRelevant $action) -Details @{ TaskName = $d['TaskName']; TaskInstanceId = $d['TaskInstanceId'] }
+            continue
+        }
+        $what = if ($x.Id -eq 106) { 'Aufgabe registriert' } else { 'Aufgabe geloescht' }
+        New-B3nArtifact -Check "TaskEvent$($x.Id)" -Category Persistence -Title "$what (TaskScheduler/$($x.Id)): $($d['TaskName'])" `
+            -Name $d['TaskName'] -Time $x.TimeUtc -TimeKind $what -User $d['UserContext'] `
+            -Location "TaskScheduler/$($x.Id)" -Flags $(if ($x.Id -eq 106) { 'TaskCreatedEvent' } else { 'TaskDeletedEvent' })
+    }
+
+    # WMI: 5861 wird bei Registrierung einer permanenten Event-Subscription geschrieben (selten -> ohne Zeitfenster).
+    foreach ($e in Read-B3nEventSet -LogName 'Microsoft-Windows-WMI-Activity/Operational' -Id 5861 -AllTime) {
+        $x = ConvertFrom-B3nEvent $e
+        $d = $x.Data
+        $consumer = [string]$d['CONSUMER']
+        New-B3nArtifact -Check 'WmiEvent5861' -Category Persistence -Title "WMI-Subscription registriert: $consumer" -Name $consumer `
+            -Time $x.TimeUtc -TimeKind 'Subscription registriert' -Location 'WMI-Activity/5861' -Flags 'WmiSubscriptionEvent' -Text $d['PossibleCause'] `
+            -Details @{ Namespace = $d['Namespace']; Filter = $d['ESS'] }
+    }
+
+    # BITS: 3 = Job angelegt, 59 = Uebertragung gestartet (mit URL). Bekannte Update-Quellen werden ausgelassen.
+    $benignBits = '(?i)^https?://([^/]+\.)?(windowsupdate\.com|update\.microsoft\.com|delivery\.mp\.microsoft\.com|microsoft\.com|msedge\.net|office\.net|live\.com|onedrive\.com|gvt1\.com|googleapis\.com|dl\.google\.com)(/|:|$)'
+    foreach ($e in Read-B3nEventSet -LogName 'Microsoft-Windows-Bits-Client/Operational' -Id 3, 59) {
+        $x = ConvertFrom-B3nEvent $e
+        $d = $x.Data
+        $url = [string]$d['url']
+        if ($x.Id -eq 59 -and $url -match $benignBits) { continue }
+        $title = [string](Get-B3nFirst $d['jobTitle'] $d['name'] $d['Id'])
+        if ($x.Id -eq 3 -and $title -match '(?i)^(Push Notification Platform Job|Font Download|Microsoft Outlook Offline Address Book|PreSignInSettingsConfigJSON|Chrome Component Updater|Edge Component Updater|Update for )') { continue }
+        $what = if ($x.Id -eq 3) { 'BITS-Job angelegt' } else { 'BITS-Uebertragung gestartet' }
+        New-B3nArtifact -Check "BitsEvent$($x.Id)" -Category Persistence -Title "$($what): $title" -Name $title `
+            -Time $x.TimeUtc -TimeKind $what -User (Get-B3nFirst $d['jobOwner'] (Resolve-B3nSid $x.UserSid)) `
+            -Location "Bits-Client/$($x.Id)" -Flags 'BitsTransferEvent' -Urls @($url) -Details @{ FileLength = $d['fileLength']; JobId = $d['jobId'] }
+    }
+
+    # Defender-Konfigurationsereignisse
+    foreach ($e in Read-B3nEventSet -LogName 'Microsoft-Windows-Windows Defender/Operational' -Id 5001, 5007, 5010, 5012, 5013) {
+        $x = ConvertFrom-B3nEvent $e -WithMessage
+        $d = $x.Data
+        $flag = $null; $title = $null
+        if ($x.Id -eq 5001) { $flag = 'DefenderRtpOffEvent'; $title = 'Defender-Echtzeitschutz wurde deaktiviert (5001)' }
+        elseif ($x.Id -in 5010, 5012) { $flag = 'DefenderFeatureOffEvent'; $title = "Defender-Scan deaktiviert ($($x.Id))" }
+        elseif ($x.Id -eq 5013) { $flag = 'TamperBlockedEvent'; $title = 'Tamper Protection hat eine Aenderung an Defender blockiert (5013)' }
+        else {
+            $new = [string]$d['New Value']; $old = [string]$d['Old Value']
+            if ($new -match '(?i)\\Exclusions\\') { $flag = 'DefenderExclusionAddedEvent'; $title = "Defender-Ausnahme hinzugefuegt: $new" }
+            elseif ("$new $old" -match '(?i)disable|tamper|realtime|spynet|exclusions') { $flag = 'DefenderConfigChange'; $title = "Defender-Konfiguration geaendert: $(Get-B3nFirst $new $old)" }
+            else { continue }
+        }
+        New-B3nArtifact -Check "DefenderEvent$($x.Id)" -Category System -Title $title -Name "$($x.Id)" -Time $x.TimeUtc -TimeKind 'Defender-Ereignis' `
+            -Location "Windows Defender/$($x.Id)" -Flags $flag -CommandLine $(if ($x.Id -eq 5007) { "$($d['Old Value']) -> $($d['New Value'])" }) -Text $x.Message
+    }
+}
