@@ -1,0 +1,200 @@
+﻿<#
+    B3nHunt.ps1 - Suche nach Malware-Spuren nach einem AV-Fund (DFIR-Triage fuer Windows).
+
+    Beantwortet:
+      1. Wurde die gemeldete Datei ausgefuehrt? Wenn ja: wann, durch wen, wodurch?
+      2. Hat sie Persistenz oder andere schaedliche Artefakte hinterlassen?
+
+    Bedienung: Variablen im Abschnitt KONFIGURATION anpassen und das Skript in einer
+    Windows PowerShell 5.1 (64 Bit) "Als Administrator" starten:  .\B3nHunt.ps1
+    Ohne Angaben wird der lokale Rechner allgemein untersucht (Rueckblick $LookbackDaysWithoutAlert Tage).
+
+    Standardmaessig wird NICHTS veraendert. Bereinigung nur mit $RemediationMode = $true und Einzelbestaetigung.
+#>
+
+#region ===================================== KONFIGURATION =====================================
+
+# Zielrechner. Leer = dieser Rechner. Sonst Name/FQDN; Zugriff per WinRM, Administratorrechte auf dem Ziel erforderlich.
+$ComputerName = ''
+# Anmeldedaten fuer WinRM. $null = aktuelles Konto. Beispiel: $Credential = Get-Credential
+$Credential = $null
+
+# Gemeldete Datei (mindestens eine Angabe empfohlen; Umgebungsvariablen wie %APPDATA% werden auf dem Ziel aufgeloest).
+$TargetPath = ''          # z. B. 'C:\Users\max\Downloads\rechnung.pdf.exe'
+$TargetSha256 = ''        # 64 Hex-Zeichen
+$TargetFileName = ''      # nur Name, falls die Datei geloescht/in Quarantaene ist, z. B. 'rechnung.pdf.exe'
+
+# Zeitpunkt des AV-Alarms in Ortszeit DIESES Rechners (z. B. '08.12.2026 14:30') oder mit Zone ('2026-12-08T13:30:00Z'). Leer = unbekannt.
+$AlertTime = ''
+$WindowHours = 24                 # Zeitfenster +/- Stunden um den Alarm
+$LookbackDaysWithoutAlert = 7     # Rueckblick in Tagen, wenn kein Alarmzeitpunkt bekannt ist
+$TargetUser = ''                  # optional: betroffener Benutzer (z. B. 'max' oder 'DOMAIN\max')
+
+# Ausgabe
+$OutputDirectory = Join-Path $PSScriptRoot 'Reports'
+$ExportCsvTimeline = $true
+$AllowlistFile = Join-Path $PSScriptRoot 'config\allowlist.json'
+
+# VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = keine Abfrage.
+$VirusTotalApiKey = ''
+$VirusTotalMaxLookups = 25
+$VirusTotalPublicApi = $true      # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
+
+# Gesperrte Dateien (z. B. Amcache.hve) per Volume-Shadow-Copy lesen (esentutl /vss, Windows-Bordmittel).
+# Erzeugt kurzzeitig einen Schattenkopie-Snapshot. $false = keinerlei Snapshot; dann fehlen u. U. Amcache und gesperrte Hives.
+$AllowVssCopy = $true
+
+# Grenzen fuer Laufzeit und Speicher
+$MaxHashSizeMB = 200              # groessere Dateien werden nicht gehasht/signaturgeprueft
+$FileSweepMaxFiles = 3000         # max. auffaellige Dateien, die der Dateisystem-Sweep detailliert auswertet
+$FileSweepMaxEntries = 1500000    # max. Verzeichniseintraege, die der Sweep durchlaeuft
+$MaxEventsPerQuery = 20000        # max. Ereignisse je Protokollabfrage
+
+# Bereinigung (Standard: aus). Jede Aktion wird einzeln abgefragt und vorher gesichert.
+$RemediationMode = $false
+$RemediationMinSeverity = 'Kritisch'   # 'Kritisch' oder 'Verdaechtig'
+
+#endregion =======================================================================================
+
+# Kein globales ErrorAction 'Stop': die Sammelmodule behandeln Fehler je Pruefung selbst (Abdeckungstabelle im Bericht).
+Set-StrictMode -Off
+
+function Stop-B3nWithError { param([string]$Message) Write-Host "FEHLER: $Message" -ForegroundColor Red; exit 1 }
+
+# ------------------------------------------------------------------------------- Voraussetzungen und Eingaben pruefen
+
+if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5) {
+    Stop-B3nWithError "Bitte mit Windows PowerShell 5.1 (powershell.exe) ausfuehren - gefunden: $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)."
+}
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    Stop-B3nWithError '64-Bit-PowerShell erforderlich (nicht "Windows PowerShell (x86)"), sonst liefert die WOW64-Umleitung falsche Ergebnisse.'
+}
+
+$isRemote = [bool]$ComputerName -and $ComputerName -notin @('.', 'localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)
+if ($isRemote -and $ComputerName -notmatch '^[A-Za-z0-9]([A-Za-z0-9\-\.]{0,252}[A-Za-z0-9])?$') { Stop-B3nWithError "Ungueltiger Rechnername: '$ComputerName'" }
+if (-not $isRemote) {
+    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Stop-B3nWithError 'Administratorrechte erforderlich. PowerShell per Rechtsklick "Als Administrator ausfuehren" starten.'
+    }
+}
+
+$TargetSha256 = ([string]$TargetSha256).Trim()
+if ($TargetSha256 -and $TargetSha256 -notmatch '^[0-9A-Fa-f]{64}$') { Stop-B3nWithError "TargetSha256 ist kein gueltiger SHA256-Wert (64 Hex-Zeichen): '$TargetSha256'" }
+$TargetPath = ([string]$TargetPath).Trim().Trim('"')
+if ($TargetPath -and $TargetPath -notmatch '%' -and $TargetPath -notmatch '^([A-Za-z]:\\|\\\\)') { Stop-B3nWithError "TargetPath muss ein absoluter Pfad sein: '$TargetPath'" }
+$TargetFileName = ([string]$TargetFileName).Trim().Trim('"')
+if ($TargetFileName -and $TargetFileName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { Stop-B3nWithError "TargetFileName enthaelt unzulaessige Zeichen: '$TargetFileName'" }
+if ($WindowHours -le 0 -or $LookbackDaysWithoutAlert -le 0 -or $MaxHashSizeMB -le 0 -or $FileSweepMaxFiles -le 0 -or $FileSweepMaxEntries -le 0 -or $MaxEventsPerQuery -le 0) {
+    Stop-B3nWithError 'Zeitfenster und Obergrenzen muessen groesser als 0 sein.'
+}
+if ($RemediationMinSeverity -notin 'Kritisch', 'Verdaechtig') { Stop-B3nWithError "RemediationMinSeverity muss 'Kritisch' oder 'Verdaechtig' sein." }
+
+$alertUtc = $null
+if ($AlertTime) {
+    $dto = [DateTimeOffset]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeLocal -bor [Globalization.DateTimeStyles]::AllowWhiteSpaces
+    $ok = [DateTimeOffset]::TryParse($AlertTime, [Globalization.CultureInfo]'de-DE', $styles, [ref]$dto)
+    if (-not $ok) { $ok = [DateTimeOffset]::TryParse($AlertTime, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$dto) }
+    if (-not $ok) { Stop-B3nWithError "AlertTime nicht lesbar: '$AlertTime' (Beispiel: '08.12.2026 14:30')" }
+    $alertUtc = $dto.UtcDateTime
+}
+$nowUtc = [DateTime]::UtcNow
+if ($alertUtc) { $winStart = $alertUtc.AddHours(-$WindowHours); $winEnd = $alertUtc.AddHours($WindowHours) }
+else { $winStart = $nowUtc.AddDays(-$LookbackDaysWithoutAlert); $winEnd = $nowUtc }
+
+$config = @{
+    TargetPath          = $TargetPath
+    TargetSha256        = $TargetSha256
+    TargetFileName      = $TargetFileName
+    TargetUser          = ([string]$TargetUser).Trim()
+    AlertTimeUtc        = $alertUtc
+    WindowStartUtc      = $winStart
+    WindowEndUtc        = $winEnd
+    AllowVssCopy        = [bool]$AllowVssCopy
+    MaxHashBytes        = [long]$MaxHashSizeMB * 1MB
+    MaxEventsPerQuery   = [int]$MaxEventsPerQuery
+    FileSweepMaxFiles   = [int]$FileSweepMaxFiles
+    FileSweepMaxEntries = [long]$FileSweepMaxEntries
+    ToolRoot            = $PSScriptRoot   # eigene Skriptbloecke (4104) frueherer Laeufe ausblenden
+}
+
+# ------------------------------------------------------------------------------- Module laden
+
+$libDir = Join-Path $PSScriptRoot 'lib'
+$collectorLibs = @('Native', 'Common', 'Collector', 'Collect-Execution', 'Collect-Persistence', 'Collect-System')
+foreach ($name in $collectorLibs + @('Analyze', 'Report', 'Remediate')) {
+    $file = Join-Path $libDir "$name.ps1"
+    if (-not (Test-Path -LiteralPath $file)) { Stop-B3nWithError "Modul fehlt: $file" }
+    . $file
+}
+
+# ------------------------------------------------------------------------------- Ablauf: Sammeln -> Analysieren -> Berichten -> (Bereinigen)
+
+$session = $null
+try {
+    if ($isRemote) {
+        Write-Host "Verbinde per WinRM mit $ComputerName ..." -ForegroundColor Cyan
+        $opt = New-PSSessionOption -MaximumReceivedObjectSize 1GB -MaximumReceivedDataSizePerCommand 2GB
+        $sp = @{ ComputerName = $ComputerName; SessionOption = $opt }
+        if ($Credential) { $sp.Credential = $Credential }
+        $session = New-PSSession @sp -ErrorAction Stop
+        # Die Sammelmodule werden als Text uebertragen; das Ergebnis kommt als CLIXML (Tiefe 20) zurueck,
+        # weil die Standard-Serialisierung von Remoting verschachtelte Objekte zu Text verflacht.
+        $code = (($collectorLibs | ForEach-Object { Get-Content -Raw -LiteralPath (Join-Path $libDir "$_.ps1") }) -join "`n`n") + @'
+
+$cfg = $args[0]
+foreach ($k in 'WindowStartUtc', 'WindowEndUtc', 'AlertTimeUtc') { if ($cfg[$k]) { $cfg[$k] = ([datetime]$cfg[$k]).ToUniversalTime() } }
+$result = Invoke-B3nCollection -Config $cfg
+[System.Management.Automation.PSSerializer]::Serialize($result, 20)
+'@
+        $xml = Invoke-Command -Session $session -ScriptBlock ([scriptblock]::Create($code)) -ArgumentList $config -ErrorVariable remoteErrors 2>$null
+        $xml = @($xml | Where-Object { $_ -is [string] }) | Select-Object -Last 1
+        if (-not $xml) { throw "Keine Daten vom Zielrechner erhalten. $(@($remoteErrors | Select-Object -Last 3 | ForEach-Object { $_.ToString() }) -join ' | ')" }
+        $collection = [System.Management.Automation.PSSerializer]::Deserialize($xml)
+    }
+    else {
+        $collection = Invoke-B3nCollection -Config $config
+    }
+
+    $allowlist = Import-B3nAllowlist -Path $AllowlistFile
+    $vt = $null
+    if ($VirusTotalApiKey) { $vt = @{ ApiKey = $VirusTotalApiKey; Max = [int]$VirusTotalMaxLookups; Public = [bool]$VirusTotalPublicApi } }
+    $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt
+    $paths = Export-B3nReport -Collection $collection -Analysis $analysis -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline
+
+    $v = $analysis.Verdict
+    $execColor = if ($v.ExecutedLevel -eq 'Strong') { 'Red' } elseif ($v.ExecutedLevel -eq 'Medium') { 'Yellow' } else { 'Gray' }
+    $recColor = if ($v.Recommendation.Level -eq 'Neuaufsetzen') { 'Red' } elseif ($v.Recommendation.Level -eq 'Vertiefte Analyse') { 'Yellow' } else { 'Green' }
+    Write-Host ''
+    Write-Host '================================ ERGEBNIS ================================'
+    Write-Host "Rechner        : $($collection.Meta.ComputerName)"
+    Write-Host "1. Ausgefuehrt : $($v.Executed)" -ForegroundColor $execColor
+    if ($v.FirstExecutionUtc) { Write-Host "   Zeitraum    : $(([datetime]$v.FirstExecutionUtc).ToString('yyyy-MM-dd HH:mm:ss')) bis $(([datetime]$v.LastExecutionUtc).ToString('yyyy-MM-dd HH:mm:ss')) UTC" }
+    if (@($v.Users).Count) { Write-Host "   Benutzer    : $(@($v.Users) -join ', ')" }
+    if ($v.TargetUserNote) { Write-Host "   Hinweis     : $($v.TargetUserNote)" }
+    foreach ($tr in @(@($v.Triggers) | Select-Object -First 5)) { Write-Host "   Ausloeser   : $tr" }
+    Write-Host "2. Persistenz  : $(@($v.LinkedFindings).Count) Fund(e) mit Bezug zur Datei, $(@($v.OtherPersistence).Count) weitere auffaellige Persistenz"
+    Write-Host "Befunde        : Kritisch $($analysis.Counts.Kritisch) | Verdaechtig $($analysis.Counts.Verdaechtig) | Info $($analysis.Counts.Info) (+ $($analysis.Counts.Inventar) unauffaellige Inventareintraege, nur im JSON)"
+    Write-Host "Empfehlung     : $($v.Recommendation.Level)" -ForegroundColor $recColor
+    Write-Host "Bericht (HTML) : $($paths.Html)"
+    Write-Host "Rohdaten (JSON): $($paths.Json)"
+    if ($paths.Csv) { Write-Host "Timeline (CSV) : $($paths.Csv)" }
+    Write-Host '=========================================================================='
+
+    if ($RemediationMode) {
+        $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')
+        $backupDir = if ($isRemote) { Join-Path (Invoke-Command -Session $session -ScriptBlock { $env:ProgramData }) "B3nHunt\Backup_$stamp" } else { Join-Path $OutputDirectory "Backup_$stamp" }
+        $remLog = Invoke-B3nRemediation -Analysis $analysis -MinSeverity $RemediationMinSeverity -BackupDir $backupDir -Session $session
+        if (@($remLog).Count) {
+            $paths = Export-B3nReport -Collection $collection -Analysis $analysis -RemediationLog $remLog -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline
+            Write-Host "Bericht mit Bereinigungsprotokoll aktualisiert: $($paths.Html)" -ForegroundColor Cyan
+        }
+    }
+}
+catch {
+    Stop-B3nWithError "$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)"
+}
+finally {
+    if ($session) { Remove-PSSession -Session $session }
+}

@@ -1,2 +1,99 @@
-# b3nscan
-Windows Malware Scanner
+# B3nHunt
+
+DFIR-Triage für Windows nach einem AV-Alarm. B3nHunt beantwortet für **eine gemeldete Datei** (Pfad, SHA256 und/oder Dateiname):
+
+1. **Wurde sie ausgeführt?** Wann, von wem und wodurch (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell-Logs, LNK/JumpLists, Amcache/Shimcache …)?
+2. **Hat sie Persistenz oder andere Schadspuren hinterlassen?** (Run-Keys, Aufgaben inkl. versteckter, Dienste, WMI, COM, IFEO/Winlogon, Office, Browser-Erweiterungen, Defender-Ausnahmen, Konten, hosts/Proxy …)
+
+Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertiefte Analyse / Neuaufsetzen), begründetem Score je Fund, Timeline und einer Liste der nicht prüfbaren Bereiche. Dazu kommen JSON (vollständig) und optional eine CSV-Timeline.
+
+**Standardmäßig wird nichts verändert.** Konzept, Checkliste, Scoring und Grenzen stehen in [docs/KONZEPT.md](docs/KONZEPT.md).
+
+## Voraussetzungen
+
+- Windows 10/11 oder Windows Server 2016+, **Windows PowerShell 5.1 (64 Bit)**, nicht PowerShell 7
+- **Administratorrechte** (das Skript prüft das beim Start)
+- Keine Zusatzmodule und keine Installation; alles läuft mit Bordmitteln (`esentutl`, `reg`, `winsqlite3.dll`, `ntdll`)
+- Remote: WinRM auf dem Ziel aktiv, Adminrechte auf dem Ziel
+
+## Bedienung
+
+1. Ordner auf den Analyse- oder Zielrechner kopieren (z. B. vom USB-Stick).
+2. `B3nHunt.ps1` öffnen und den Block **KONFIGURATION** oben anpassen. Es gibt keine Parameter:
+
+   | Variable | Bedeutung | Standard |
+   |---|---|---|
+   | `$ComputerName` | Zielrechner (leer = dieser Rechner) | `''` |
+   | `$Credential` | WinRM-Anmeldung, z. B. `Get-Credential` | aktuelles Konto |
+   | `$TargetPath` | Pfad der gemeldeten Datei | `''` |
+   | `$TargetSha256` | SHA256 (64 Hex) | `''` |
+   | `$TargetFileName` | nur Name, falls gelöscht oder in Quarantäne | `''` |
+   | `$AlertTime` | Alarmzeit, Ortszeit dieses Rechners (`'08.12.2026 14:30'`) oder ISO mit Zone | `''` |
+   | `$WindowHours` | Zeitfenster ± Stunden um den Alarm | `24` |
+   | `$LookbackDaysWithoutAlert` | Rückblick ohne Alarmzeit | `7` |
+   | `$TargetUser` | betroffener Benutzer (optional) | `''` |
+   | `$OutputDirectory` | Berichtsordner | `.\Reports` |
+   | `$ExportCsvTimeline` | zusätzlich CSV-Timeline | `$true` |
+   | `$AllowlistFile` | Allowlist | `.\config\allowlist.json` |
+   | `$VirusTotalApiKey` | VT-Key, **nur Hash-Abfrage, kein Upload** (leer = aus) | `''` |
+   | `$AllowVssCopy` | gesperrte Dateien über Schattenkopie lesen | `$true` |
+   | `$MaxHashSizeMB`, `$FileSweepMaxFiles`, `$FileSweepMaxEntries`, `$MaxEventsPerQuery` | Laufzeitgrenzen | 200 / 3000 / 1,5 Mio / 20000 |
+   | `$RemediationMode` | Bereinigung anbieten | `$false` |
+   | `$RemediationMinSeverity` | ab welcher Stufe anbieten | `'Kritisch'` |
+
+3. PowerShell **als Administrator** starten:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1
+   ```
+
+4. Bericht öffnen: `Reports\B3nHunt_<Rechner>_<Zeit>.html`. Zuerst „Zusammenfassung“ lesen, danach „Grenzen dieser Untersuchung“: Was dort als nicht verfügbar steht, ist **nicht** geprüft.
+
+Ohne jede Zielangabe läuft eine allgemeine Kompromittierungsprüfung der letzten 7 Tage.
+
+## Bereinigung (optional)
+
+Mit `$RemediationMode = $true` bietet B3nHunt nach dem Bericht für jeden Fund ab `$RemediationMinSeverity` eine passende Aktion an. **Jede Aktion wird einzeln mit `j` bestätigt**; Enter bedeutet Nein. Vorher wird gesichert:
+
+| Aktion | Sicherung |
+|---|---|
+| Registry-Wert/-Schlüssel löschen oder zurücksetzen | `reg export` (.reg) |
+| Geplante Aufgabe deaktivieren (nicht löschen) | Aufgaben-XML |
+| Dienst/Treiber deaktivieren (`Start = 4`) | `reg export` |
+| WMI-Subscription entfernen | `Export-Clixml` |
+| Datei in Quarantäne verschieben (`.b3nq` + JSON-Metadaten) | die Datei selbst |
+| Defender-Ausnahme entfernen | JSON |
+
+Sicherungen liegen in `Reports\Backup_<Zeit>` (remote: `%ProgramData%\B3nHunt\Backup_<Zeit>` auf dem Ziel). Laufende Prozesse beendet B3nHunt nicht; dafür steht ein Hinweis im Bericht. Bei Empfehlung **Neuaufsetzen** ersetzt eine Bereinigung das Neuaufsetzen nicht.
+
+## Allowlist
+
+`config\allowlist.json` enthält vertrauenswürdige Herausgeber (`trustedPublishers`, nur bei gültiger Signatur) und Einträge mit den Kriterien `check`, `name`, `pathRegex`, `commandLineRegex`, `titleRegex`, `signer`, `sha256` (alle angegebenen müssen zutreffen). Funde mit Bezug zur gemeldeten Datei werden nie ausgeblendet. Pfad-Einträge möglichst mit `signer` absichern.
+
+## Selbsttest
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Selftest.ps1
+```
+
+Läuft ohne Adminrechte. Der Test prüft:
+
+- Syntax und Kodierung aller Skripte
+- Vollständigkeit der Bewertungsregeln
+- Parser mit synthetischen Testdaten (Prefetch inkl. MAM-Roundtrip über `ntdll`, Shimcache, UserAssist)
+- Scoring und Urteil, Allowlist, CLIXML-Roundtrip (Remote-Pfad)
+- Bericht (HTML-Kodierung, CSP-Hash, JSON, CSV-Formelschutz), SQLite
+- Bereinigungsaktionen (nur in einem eigenen HKCU-Testschlüssel und TEMP)
+- einen lesenden Rauchtest aller Sammler auf dem aktuellen Rechner
+
+Ohne Adminrechte meldet der Rauchtest einige Quellen erwartungsgemäß als gesperrt (Prefetch, Security-Log, Amcache).
+
+## Struktur
+
+```
+B3nHunt.ps1              Einstieg + Konfiguration
+lib\                     Native, Common, Collector, Collect-Execution/-Persistence/-System, Analyze, Report, Remediate
+config\allowlist.json    Allowlist
+docs\KONZEPT.md          Architektur, Checkliste, Scoring, Bericht, Grenzen, Neuaufsetzen vs. Bereinigen
+tests\Selftest.ps1       Selbsttest
+```
