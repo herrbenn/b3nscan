@@ -25,6 +25,7 @@ $script:B3nFlagRules = @{
     DefenderPua                   = @(10, 'Defender: potenziell unerwuenschte Software/Adware, erfolgreich behandelt')
     DefenderDetectionOld          = @(10, 'Defender-Erkennung vor dem Untersuchungszeitraum, erfolgreich behandelt')
     RunningProcess                = @(0, 'Prozess laeuft aktuell')
+    ProcessImageDeleted           = @(50, 'Programmdatei des laufenden Prozesses existiert nicht mehr (Selbstloeschung/Hollowing)')
     ParentExited                  = @(0, 'Elternprozess beendet')
     TaskActionStarted             = @(10, 'Von geplanter Aufgabe gestartet')
     # Registry-Autostarts und andere Persistenz

@@ -190,7 +190,9 @@ function Get-B3nProcesses {
         $parentValid = $parent -and $parent.CreationDate -and $p.CreationDate -and $parent.CreationDate -le $p.CreationDate
         $parentPath = if ($parentValid) { Get-B3nFirst $parent.ExecutablePath $parent.Name } else { $null }
         $info = Get-B3nFileInfo $img
-        $keep = (Test-B3nKeepProcess $img $p.CommandLine $parentPath) -or
+        # Programmdatei geloescht, Prozess laeuft weiter: typisch fuer Malware, die sich nach dem Start selbst entfernt.
+        $imageGone = $info -and -not $info.Exists -and -not $info.Error
+        $keep = $imageGone -or (Test-B3nKeepProcess $img $p.CommandLine $parentPath) -or
             ($info -and $info.Exists -and $info.SigStatus -and $info.SigStatus -notin 'Valid', 'NotChecked')
         if (-not $keep) { continue }
 
@@ -205,6 +207,7 @@ function Get-B3nProcesses {
         $c = $conns[[int]$p.ProcessId]
         if ($c) { $flags += 'NetworkConnection' }
         if (-not $parentValid) { $flags += 'ParentExited' }
+        if ($imageGone) { $flags += 'ProcessImageDeleted' }
         $r = Resolve-B3nCommand $p.CommandLine
         New-B3nArtifact -Check 'Process' -Category Execution -ExecEvidence Strong `
             -Title "Laufender Prozess: $($p.Name) (PID $($p.ProcessId))" -Name $p.Name -Time $p.CreationDate -TimeKind 'Prozess gestartet' `
