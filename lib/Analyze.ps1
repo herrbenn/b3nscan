@@ -12,6 +12,8 @@ $script:B3nFlagRules = @{
     NetworkConnection             = @(10, 'Netzwerkverbindung des Prozesses')
     RegistryPersistenceEvent      = @(30, 'Autostart-Registrywert wurde gesetzt (Sysmon 13)')
     RemoteThreadInjection         = @(50, 'Programm aus Benutzer-/Fremdpfad startet Thread in anderem Prozess (Code-Injektion, Sysmon 8)')
+    DllSideloadSystemName         = @(50, 'Unsignierte DLL mit Namen einer Windows-Systembibliothek neben signierter EXE (DLL-Sideloading)')
+    DllNextToSignedExe            = @(15, 'Unsignierte DLL neben signierter EXE in Benutzerpfad')
     LsassAccess                   = @(60, 'Programm aus Benutzer-/Fremdpfad greift auf LSASS zu (Passwort-Diebstahl, Sysmon 10)')
     PsSuspiciousBlock             = @(15, 'PowerShell hat den Skriptblock selbst als verdaechtig protokolliert')
     PsDowngrade                   = @(40, 'PowerShell 2.0 gestartet (umgeht Logging und AMSI)')
@@ -600,8 +602,38 @@ function Import-B3nIocHashes {
     $map
 }
 
+# YARA-Ausgabe ("Regel Pfad" je Zeile) -> @{ pfad(lower) = @(Regeln) }. Ein Aufruf fuer alle Dateien (--scan-list).
+function ConvertFrom-B3nYaraOutput {
+    param([string[]]$Lines)
+    $map = @{}
+    foreach ($l in $Lines) {
+        if ($l -match '^(\S+)\s+(.+)$') {
+            $k = $Matches[2].Trim().ToLowerInvariant()
+            if (-not $map.ContainsKey($k)) { $map[$k] = New-Object System.Collections.Generic.List[string] }
+            if (-not $map[$k].Contains($Matches[1])) { $map[$k].Add($Matches[1]) }
+        }
+    }
+    $map
+}
+
+function Invoke-B3nYaraScan {
+    param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$Rules, [string[]]$Paths)
+    if (-not $Paths) { return @{} }
+    $list = Join-Path $env:TEMP "b3n_yara_$PID.txt"
+    try {
+        [IO.File]::WriteAllLines($list, $Paths)
+        # -w: Warnungen aus. Regel-/Lesefehler kommen ueber stderr und werden nur protokolliert.
+        $out = & $Exe -w --scan-list @Rules $list 2>&1
+        $err = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        if ($err.Count) { Write-B3nLog "YARA: $($err[0])" WARN }
+        ConvertFrom-B3nYaraOutput -Lines @($out | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { [string]$_ })
+    }
+    catch { Write-B3nLog "YARA-Scan fehlgeschlagen: $($_.Exception.Message)" WARN; @{} }
+    finally { Remove-Item -LiteralPath $list -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-B3nAnalysis {
-    param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal)
+    param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara)
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
     $target = $Collection.Target
     $ctx = [pscustomobject]@{
@@ -630,6 +662,27 @@ function Invoke-B3nAnalysis {
             $f.Severity = Get-B3nSeverity $f.Score
         }
         Write-B3nLog "IOC-Abgleich: $($ioc.Count) Hashes geladen, $iocHits Treffer"
+    }
+
+    # YARA nur auf auffaellige Dateien bzw. Dateien in Benutzer-/Fremdpfaden - ein Vollscan waere zu langsam.
+    if ($Yara -and $Yara.Exe -and $Yara.Rules) {
+        $cand = @{}
+        foreach ($f in $findings) {
+            foreach ($fi in @(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ -and $_.Exists -and $_.Path })) {
+                if ($f.TargetMatch -or $f.Severity -ne 'Info' -or (Get-B3nPathClass $fi.Path) -in 'UserWritable', 'Other', 'Network') {
+                    $cand[([string]$fi.Path).ToLowerInvariant()] = [string]$fi.Path
+                }
+            }
+        }
+        Write-B3nLog "YARA: $($Yara.Rules.Count) Regeldatei(en), $($cand.Count) Dateien"
+        $yHits = Invoke-B3nYaraScan -Exe $Yara.Exe -Rules $Yara.Rules -Paths @($cand.Values)
+        foreach ($f in $findings) {
+            $rules = @(@(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ -and $_.Path }) | ForEach-Object { $yHits[([string]$_.Path).ToLowerInvariant()] } | Where-Object { $_ } | ForEach-Object { $_ } | Select-Object -Unique)
+            if (-not $rules.Count) { continue }
+            $f.Reasons = @($f.Reasons) + @(New-B3nReason 60 "YARA-Treffer: $($rules -join ', ')")
+            $f.Score = [int]$f.Score + 60
+            $f.Severity = Get-B3nSeverity $f.Score
+        }
     }
 
     $vtResults = @{}

@@ -3,3 +3,4 @@ Reports/
 .swarm/
 .claude/
 *.zip
+tools/*.exe

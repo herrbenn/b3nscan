@@ -303,6 +303,43 @@ try {
         $m.Count -eq 2 -and $m[('A' * 64)] -eq 'Testfamilie' -and $m.ContainsKey(('B' * 64)) -and
         (Import-B3nIocHashes 'C:\gibt\es\nicht.txt').Count -eq 0
     }
+    Assert-B3n 'YARA-Ausgabe: Regeln je Datei, Pfade mit Leerzeichen, Duplikate entfernt' {
+        $m = ConvertFrom-B3nYaraOutput @('Mal_Test C:\Users\bob\App Data\x.exe', 'Other_Rule C:\Users\bob\App Data\x.exe', 'Mal_Test C:\Users\bob\App Data\x.exe', 'error scanning y')
+        $m.Count -eq 2 -and @($m['c:\users\bob\app data\x.exe']).Count -eq 2
+    }
+    Assert-B3n 'YARA-Aufruf: Ausgabe eines (simulierten) yara64 wird je Datei zugeordnet' {
+        $fake = Join-Path $env:TEMP "b3n_fakeyara_$PID.cmd"
+        '@echo Fake_Rule C:\x\a b.exe' | Set-Content -LiteralPath $fake -Encoding ASCII
+        try { $m = Invoke-B3nYaraScan -Exe $fake -Rules @('r.yar') -Paths @('C:\x\a b.exe') } finally { Remove-Item -LiteralPath $fake -Force }
+        @($m['c:\x\a b.exe']) -contains 'Fake_Rule' -and (Invoke-B3nYaraScan -Exe $fake -Rules @('r.yar') -Paths @()).Count -eq 0
+    }
+    Assert-B3n 'IOC-Import: MalwareBazaar-CSV und Hashliste, ohne Duplikate' {
+        $d = Join-Path $env:TEMP "b3n_iocimp_$PID"; New-Item -ItemType Directory $d -Force | Out-Null
+        try {
+            $ioc = Join-Path $d 'ioc.txt'; "# Kopf`n$('C' * 64);alt" | Set-Content $ioc -Encoding UTF8
+            @('################', '# "first_seen_utc","sha256_hash","md5_hash","signature"', ('"2026-01-01 00:00:00", "{0}", "x", "AgentTesla"' -f ('D' * 64)), ('"2026-01-01", "{0}", "x", "n/a"' -f ('C' * 64))) | Set-Content (Join-Path $d 'mb.csv') -Encoding UTF8
+            "$('e' * 64)`n$('e' * 64)" | Set-Content (Join-Path $d 'list.txt') -Encoding UTF8
+            & (Join-Path $root 'tools\Import-B3nIoc.ps1') -Path (Join-Path $d 'mb.csv') -IocFile $ioc 6>$null
+            & (Join-Path $root 'tools\Import-B3nIoc.ps1') -Path (Join-Path $d 'list.txt') -Label 'Fall42' -IocFile $ioc 6>$null
+            $m = Import-B3nIocHashes $ioc
+            $m.Count -eq 3 -and $m[('D' * 64)] -eq 'AgentTesla' -and $m[('E' * 64)] -eq 'Fall42' -and $m[('C' * 64)] -eq 'alt'
+        }
+        finally { Remove-Item $d -Recurse -Force }
+    }
+    Assert-B3n 'DLL-Sideloading: Systemname/fremder Name neben signierter EXE, ohne EXE kein Flag' {
+        $d = Join-Path $env:TEMP "b3n_sl_$PID"; New-Item -ItemType Directory $d -Force | Out-Null
+        try {
+            $pe = [byte[]](@(0x4D, 0x5A) + (,0 * 510))
+            [IO.File]::WriteAllBytes((Join-Path $d 'version.dll'), $pe); [IO.File]::WriteAllBytes((Join-Path $d 'helper.dll'), $pe)
+            $noExe = Get-B3nSideloadFlag (Get-B3nFileInfo (Join-Path $d 'version.dll'))
+            Copy-Item "$env:SystemRoot\System32\notepad.exe" $d
+            $sys = Get-B3nSideloadFlag (Get-B3nFileInfo (Join-Path $d 'version.dll'))
+            $other = Get-B3nSideloadFlag (Get-B3nFileInfo (Join-Path $d 'helper.dll'))
+            if ((Get-B3nFileInfo (Join-Path $d 'notepad.exe')).SigStatus -ne 'Valid') { return $true }  # Katalogsignatur nicht pruefbar (z. B. CI-Image)
+            $null -eq $noExe -and $sys -eq 'DllSideloadSystemName' -and $other -eq 'DllNextToSignedExe'
+        }
+        finally { Remove-Item $d -Recurse -Force }
+    }
     Assert-B3n 'Sysmon 8/10: Flags fuer Injektion und LSASS-Zugriff sind bewertet' {
         $script:B3nFlagRules['RemoteThreadInjection'][0] -ge 25 -and $script:B3nFlagRules['LsassAccess'][0] -ge 60
     }

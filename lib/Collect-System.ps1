@@ -35,6 +35,19 @@ function Test-B3nMzHeader {
     catch { return $false }
 }
 
+# DLL-Sideloading: unsignierte DLL im Benutzer-/Fremdpfad neben gueltig signierter EXE. Traegt die DLL zudem den Namen
+# einer System32-DLL (version.dll, winmm.dll ...), laedt die EXE mit hoher Wahrscheinlichkeit die fremde Kopie.
+function Get-B3nSideloadFlag {
+    param($Info, [string]$SystemDir = "$env:SystemRoot\System32")
+    if (-not $Info -or -not $Info.IsPE -or [IO.Path]::GetExtension([string]$Info.Path) -ne '.dll' -or $Info.SigStatus -eq 'Valid') { return $null }
+    if ((Get-B3nPathClass $Info.Path) -notin 'UserWritable', 'Other') { return $null }
+    $dir = [IO.Path]::GetDirectoryName([string]$Info.Path)
+    $signedExe = @(Get-ChildItem -LiteralPath $dir -Filter *.exe -File -ErrorAction SilentlyContinue | Select-Object -First 3 |
+        Where-Object { (Get-B3nFileInfo $_.FullName).SigStatus -eq 'Valid' }).Count
+    if (-not $signedExe) { return $null }
+    if (Test-Path -LiteralPath (Join-Path $SystemDir ([IO.Path]::GetFileName([string]$Info.Path)))) { 'DllSideloadSystemName' } else { 'DllNextToSignedExe' }
+}
+
 function Get-B3nFileSweep {
     $cfg = $script:B3nCfg
     $t = $script:B3nTarget
@@ -129,6 +142,8 @@ function Get-B3nFileSweep {
         if ($info.IsPE -and $script:B3nPeExtensions -notcontains $ext) { $flags += $(if ($ext -eq '.tmp') { 'PeTempFile' } else { 'ExtensionMismatchPE' }) }
         if ([IO.Path]::GetFileName($c.Path) -match $script:B3nDoubleExtRegex -and $c.Path -notmatch $script:B3nDoubleExtBenignPath) { $flags += 'DoubleExtension' }
         if ($info.Hidden -and ($info.IsPE -or (Test-B3nInterestingExtension $c.Path))) { $flags += 'HiddenFile' }
+        $sl = Get-B3nSideloadFlag $info; if ($sl) { $flags += $sl }
+        $sl = Get-B3nSideloadFlag $info; if ($sl) { $flags += $sl }
         if (@($info.Streams).Count) { $flags += 'AdsNonStandard' }
         if (@($info.Streams | Where-Object { $_.IsPE }).Count) { $flags += 'AdsExecutable' }
         $isTarget = $isTarget -or (Test-B3nTargetName ([IO.Path]::GetFileName($c.Path)))

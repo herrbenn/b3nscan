@@ -40,6 +40,10 @@ $VirusTotalApiKey = ''
 $VirusTotalMaxLookups = 25
 $VirusTotalPublicApi = $true      # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
 
+# YARA (optional): Regeln aus config\yara\*.yar gegen auffaellige Dateien. Leer = yara64.exe in tools\ oder PATH suchen.
+# Nur bei lokaler Untersuchung (Remote-Pfade sind hier nicht lesbar).
+$YaraExe = ''
+
 # Gesperrte Dateien (z. B. Amcache.hve) per Volume-Shadow-Copy lesen (esentutl /vss, Windows-Bordmittel).
 # Erzeugt kurzzeitig einen Schattenkopie-Snapshot. $false = keinerlei Snapshot; dann fehlen u. U. Amcache und gesperrte Hives.
 $AllowVssCopy = $true
@@ -160,7 +164,14 @@ $result = Invoke-B3nCollection -Config $cfg
     $allowlist = Import-B3nAllowlist -Path $AllowlistFile
     $vt = $null
     if ($VirusTotalApiKey) { $vt = @{ ApiKey = $VirusTotalApiKey; Max = [int]$VirusTotalMaxLookups; Public = [bool]$VirusTotalPublicApi } }
-    $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt
+    $yara = $null
+    if (-not $isRemote) {
+        $yExe = Get-B3nFirst $YaraExe (Join-Path $PSScriptRoot 'tools\yara64.exe' | Where-Object { Test-Path -LiteralPath $_ }) ((Get-Command yara64.exe, yara.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source)
+        $yRules = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'config\yara') -Include *.yar, *.yara -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        if ($yExe -and $yRules.Count) { $yara = @{ Exe = $yExe; Rules = $yRules } }
+        elseif ($yRules.Count) { Write-B3nLog 'YARA-Regeln vorhanden, aber yara64.exe nicht gefunden - YARA-Scan uebersprungen' WARN }
+    }
+    $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt -Yara $yara
     $paths = Export-B3nReport -Collection $collection -Analysis $analysis -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline
 
     $v = $analysis.Verdict

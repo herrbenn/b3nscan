@@ -10,15 +10,18 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] Sysmon 8 (Remote-Thread/Injektion) und 10 (Zugriff auf LSASS) aus Benutzer- und Fremdpfaden.
 - [x] Musterdatei wird beim Start geprüft (Pflichtfelder, gültiger Regex).
 - [x] CI: GitHub Actions führt den Selftest unter Windows PowerShell 5.1 aus.
+- [x] Optionaler YARA-Scan (`config/yara/*.yar`, `yara64.exe` in `tools/` oder PATH), nur für auffällige Dateien und Dateien in Benutzerpfaden, +60 Punkte je Treffer.
+- [x] `tools/Import-B3nIoc.ps1`: MalwareBazaar-CSV oder Hashlisten in die IOC-Liste übernehmen (Familienname als Bezeichnung, ohne Duplikate).
+- [x] DLL-Sideloading: unsignierte DLL neben signierter EXE in Benutzerpfad (stark, wenn sie den Namen einer System32-DLL trägt).
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
 - [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, Defender, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
-- [ ] YARA-Regeln optional einbinden (`yara64.exe`, falls vorhanden) für verdächtige Dateien in Drop-/Staging-Ordnern.
-- [ ] IOC-Liste: MalwareBazaar-CSV direkt importieren (Hilfsskript), zusätzlich Hashes von Dateien in Drop-/Staging-Ordnern bilden.
-- [ ] Erkennung unsignierter DLLs neben signierten EXEs (DLL-Sideloading) ausbauen.
 - [ ] Prozesse mit entladenem/gelöschtem Image (Process Hollowing) heuristisch erkennen.
 - [ ] Muster für ClickFix/Fake-CAPTCHA (`mshta`/`powershell` aus RunMRU) verfeinern.
+
+- [ ] YARA mit echtem `yara64.exe` und einer Regelsammlung end-to-end testen (bisher nur mit simuliertem Programm getestet).
+- [ ] DLL-Sideloading auch für bereits laufende Prozesse prüfen (geladene Module statt nur Dateisystem-Sweep).
 
 ## Qualität
 - [ ] Testfälle für alle Muster-IDs in `tests/Selftest.ps1`, auch Negativfälle (keine False Positives).
