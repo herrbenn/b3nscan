@@ -1,0 +1,206 @@
+[
+  {
+    "Id": "EncodedCommand",
+    "Points": 30,
+    "Label": "Base64-kodierter PowerShell-Befehl (-EncodedCommand)",
+    "Regex": "(?i)(?:^|\\s)[-/]e[a-z]*\\s+[A-Za-z0-9+/]{20,}={0,2}(?:\\s|$|\")"
+  },
+  {
+    "Id": "FromBase64",
+    "Points": 20,
+    "Label": "Base64-Dekodierung im Skript (FromBase64String)",
+    "Regex": "(?i)frombase64string"
+  },
+  {
+    "Id": "DownloadCradle",
+    "Points": 30,
+    "Label": "Download-Cradle: Code wird heruntergeladen und direkt ausgefuehrt",
+    "Regex": "(?is)\\b(?:iex|invoke-expression)\\b.{0,200}?(?:downloadstring|downloaddata|net\\.webclient|invoke-webrequest|\\biwr\\b|invoke-restmethod|\\birm\\b)|(?:downloadstring|downloaddata|invoke-webrequest|\\biwr\\b|invoke-restmethod|\\birm\\b).{0,200}?\\|\\s*(?:iex|invoke-expression)\\b"
+  },
+  {
+    "Id": "ReverseShell",
+    "Points": 50,
+    "Label": "Reverse Shell (TCP-Verbindung mit Befehls-Shell)",
+    "Regex": "(?is)net\\.sockets\\.tcpclient.{0,300}?getstream|\\bn(?:c|cat)(?:64)?(?:\\.exe)?\\s[^\\r\\n]{0,100}\\s-e\\s+\\S*(?:cmd|powershell|sh)\\b"
+  },
+  {
+    "Id": "OffensiveTool",
+    "Points": 50,
+    "Label": "Bekanntes Angriffswerkzeug (Reverse Shell, Credential-Dumping, AD-Aufklaerung)",
+    "Regex": "(?i)\\b(?:invoke-conptyshell|invoke-powershelltcp|powercat|invoke-kerberoast|rubeus|sharphound|invoke-bloodhound|powersploit|nishang)\\b"
+  },
+  {
+    "Id": "Iex",
+    "Points": 20,
+    "Label": "Dynamische Code-Ausfuehrung (Invoke-Expression/IEX)",
+    "Regex": "(?i)\\b(?:iex|invoke-expression)\\b"
+  },
+  {
+    "Id": "Download",
+    "Points": 20,
+    "Label": "Download-Funktion in Befehlszeile/Skript",
+    "Regex": "(?i)downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|\\biwr\\s|invoke-restmethod|start-bitstransfer|bitsadmin(?:\\.exe)?\\s+/transfer|certutil(?:\\.exe)?\\s.*-urlcache|\\bcurl(?:\\.exe)?\\s.*\\s-o\\s"
+  },
+  {
+    "Id": "CertutilDecode",
+    "Points": 25,
+    "Label": "certutil -decode (Payload-Dekodierung)",
+    "Regex": "(?i)certutil(?:\\.exe)?\\s.*-decode"
+  },
+  {
+    "Id": "HiddenWindow",
+    "Points": 15,
+    "Label": "Verstecktes Fenster (-WindowStyle Hidden)",
+    "Regex": "(?i)[-/]w(?:indowstyle|indowstyl|indowsty|indowst|indows|indow|indo|ind|in|i)?\\s+h(?:idden)?\\b"
+  },
+  {
+    "Id": "ExecBypass",
+    "Points": 10,
+    "Label": "Ausfuehrungsrichtlinie umgangen (-ExecutionPolicy Bypass)",
+    "Regex": "(?i)[-/]e(?:xecutionpolicy|xecutionpolic|xecution|xec|x|p)\\s+(?:bypass|unrestricted)"
+  },
+  {
+    "Id": "ScriptProtocol",
+    "Points": 30,
+    "Label": "Skript-Protokoll (javascript:/vbscript:) in Befehlszeile",
+    "Regex": "(?i)\\b(?:javascript|vbscript):"
+  },
+  {
+    "Id": "Squiblydoo",
+    "Points": 40,
+    "Label": "regsvr32/scrobj-Technik (Squiblydoo)",
+    "Regex": "(?i)/i:\\s*[\"']?https?://|scrobj\\.dll"
+  },
+  {
+    "Id": "MshtaUrl",
+    "Points": 40,
+    "Label": "mshta laedt Inhalt aus dem Internet",
+    "Regex": "(?i)mshta(?:\\.exe)?[\"']?\\s+[\"']?https?://"
+  },
+  {
+    "Id": "UncIp",
+    "Points": 25,
+    "Label": "Zugriff auf Netzwerkfreigabe per IP/WebDAV",
+    "Regex": "(?i)\\\\\\\\\\d{1,3}(?:\\.\\d{1,3}){3}(?:@\\d+)?\\\\|@ssl\\\\|davwwwroot"
+  },
+  {
+    "Id": "UrlIp",
+    "Points": 20,
+    "Label": "URL mit nackter IP-Adresse",
+    "Regex": "(?i)https?://\\d{1,3}(?:\\.\\d{1,3}){3}"
+  },
+  {
+    "Id": "AmsiBypass",
+    "Points": 40,
+    "Label": "AMSI-Umgehung",
+    "Regex": "(?i)amsiutils|amsiinitfailed|amsiscanbuffer|amsicontext"
+  },
+  {
+    "Id": "DefenderTamper",
+    "Points": 35,
+    "Label": "Defender-Konfiguration wird per Befehl geaendert",
+    "Regex": "(?i)(?:add|set)-mppreference|disablerealtimemonitoring|exclusionpath"
+  },
+  {
+    "Id": "RecoveryDelete",
+    "Points": 50,
+    "Label": "Loeschen von Schattenkopien/Backups (Ransomware-typisch)",
+    "Regex": "(?i)vssadmin(?:\\.exe)?\\s+delete|wbadmin(?:\\.exe)?\\s+delete|recoveryenabled\\s+no|shadowcopy\\s+delete"
+  },
+  {
+    "Id": "Reflection",
+    "Points": 25,
+    "Label": "Laden von .NET-Assemblies aus dem Speicher",
+    "Regex": "(?i)reflection\\.assembly\\]::load|\\[system\\.reflection\\.assembly\\]"
+  },
+  {
+    "Id": "CharObfuscation",
+    "Points": 15,
+    "Label": "Verschleierung (char-Arrays/-join/Caret-Escaping)",
+    "Regex": "(?i)\\[char\\]\\s*\\d{2,3}\\s*\\+|-join\\s*\\(\\s*\\[char|(?:\\^[a-z]){4,}"
+  },
+  {
+    "Id": "LoadExtension",
+    "Points": 35,
+    "Label": "Browser wird mit fremder Erweiterung gestartet (--load-extension)",
+    "Regex": "(?i)--load-extension"
+  },
+  {
+    "Id": "UserAdd",
+    "Points": 40,
+    "Label": "Anlegen eines Benutzers / Aufnahme in eine Gruppe per net.exe",
+    "Regex": "(?i)\\bnet1?(?:\\.exe)?\\s+(?:user\\s+\\S+\\s+\\S+.*?/add|localgroup\\s+\\S+.*?/add)"
+  },
+  {
+    "Id": "TaskCreate",
+    "Points": 20,
+    "Label": "Geplante Aufgabe wird per Befehl angelegt",
+    "Regex": "(?i)schtasks(?:\\.exe)?\\s+/create|register-scheduledtask"
+  },
+  {
+    "Id": "RunKeyAdd",
+    "Points": 30,
+    "Label": "Autostart-Registry-Schluessel wird per Befehl gesetzt",
+    "Regex": "(?i)\\\\currentversion\\\\run(?:once)?\\b.*(?:/v|-name|-value)|reg(?:\\.exe)?\\s+add\\s+\\S*\\\\run(?:once)?\\b"
+  },
+  {
+    "Id": "HiddenAttrib",
+    "Points": 10,
+    "Label": "Datei wird versteckt (attrib +h)",
+    "Regex": "(?i)attrib(?:\\.exe)?\\s+[^\\r\\n]*\\+h"
+  },
+  {
+    "Id": "CredDump",
+    "Points": 50,
+    "Label": "Credential-Dumping (LSASS-Speicherabbild, SAM/SECURITY-Hive, bekannte Tools)",
+    "Regex": "(?i)comsvcs(?:\\.dll)?[^\\r\\n]{0,40}minidump|procdump(?:64)?(?:\\.exe)?\\s[^\\r\\n]*lsass|reg(?:\\.exe)?\\s+save\\s+hklm\\\\(?:sam|security|system)\\b|\\bmimikatz\\b|sekurlsa::|lsadump::"
+  },
+  {
+    "Id": "LogClear",
+    "Points": 40,
+    "Label": "Ereignisprotokolle werden geloescht",
+    "Regex": "(?i)wevtutil(?:\\.exe)?\\s+(?:cl|clear-log)\\b|clear-eventlog|remove-eventlog"
+  },
+  {
+    "Id": "FirewallOff",
+    "Points": 35,
+    "Label": "Firewall wird per Befehl deaktiviert/geoeffnet",
+    "Regex": "(?i)netsh(?:\\.exe)?\\s+(?:advfirewall\\s+set\\s+\\S+\\s+state\\s+off|firewall\\s+set\\s+opmode\\s+disable)|set-netfirewallprofile[^\\r\\n]*-enabled\\s+(?:false|\\$false|0)"
+  },
+  {
+    "Id": "ServiceCreate",
+    "Points": 25,
+    "Label": "Dienst wird per Befehl angelegt/umgebogen (sc create/config binPath)",
+    "Regex": "(?i)\\bsc(?:\\.exe)?\\s+(?:\\\\\\\\\\S+\\s+)?(?:create|config)\\s+\\S+[^\\r\\n]*binpath\\s*="
+  },
+  {
+    "Id": "WmiProcess",
+    "Points": 25,
+    "Label": "Prozessstart ueber WMI (Win32_Process Create)",
+    "Regex": "(?i)win32_process[^\\r\\n]{0,80}\\bcreate\\b|wmic(?:\\.exe)?\\s[^\\r\\n]*process\\s+call\\s+create"
+  },
+  {
+    "Id": "WmiSubscription",
+    "Points": 40,
+    "Label": "WMI-Ereignisabonnement (dateilose Persistenz)",
+    "Regex": "(?i)__eventfilter|commandlineeventconsumer|activescripteventconsumer|__filtertoconsumerbinding"
+  },
+  {
+    "Id": "Tunnel",
+    "Points": 30,
+    "Label": "Tunnel-/Fernzugriffswerkzeug (ngrok, cloudflared, SSH-Reverse-Tunnel)",
+    "Regex": "(?i)\\bngrok(?:\\.exe)?\\s+(?:tcp|http|start)\\b|cloudflared(?:\\.exe)?\\s[^\\r\\n]*tunnel|\\bssh(?:\\.exe)?\\s[^\\r\\n]*\\s-R\\s*\\d"
+  },
+  {
+    "Id": "ShellcodeApi",
+    "Points": 35,
+    "Label": "Speicher-Injektion ueber Win32-API (VirtualAlloc/CreateThread/WriteProcessMemory)",
+    "Regex": "(?is)(?:add-type|dllimport)[^\\r\\n]{0,400}?(?:virtualalloc|createremotethread|writeprocessmemory|createthread)"
+  },
+  {
+    "Id": "PsDowngradeCmd",
+    "Points": 30,
+    "Label": "PowerShell-2.0-Downgrade in Befehlszeile (umgeht Logging)",
+    "Regex": "(?i)powershell(?:\\.exe)?[\"']?\\s+(?:-\\S+\\s+)*-v(?:ersion)?\\s+2(?:\\.0)?\\b"
+  }
+]

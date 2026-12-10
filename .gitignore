@@ -1,0 +1,5 @@
+Reports/
+.claude-flow/
+.swarm/
+.claude/
+*.zip

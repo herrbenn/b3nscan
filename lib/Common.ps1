@@ -53,37 +53,9 @@ $script:B3nLolbins = @(
 $script:B3nProxyLoaders = @('rundll32.exe', 'regsvr32.exe', 'mshta.exe', 'installutil.exe', 'regasm.exe', 'regsvcs.exe', 'msbuild.exe',
     'odbcconf.exe', 'cmstp.exe', 'mavinject.exe', 'control.exe', 'presentationhost.exe', 'ieexec.exe', 'msxsl.exe', 'hh.exe')
 
-# Muster fuer verdaechtige Befehlszeilen / Skriptinhalte. Punkte werden im Analyzer addiert (gedeckelt).
-$script:B3nSuspiciousPatterns = @(
-    @{ Id = 'EncodedCommand';  Points = 30; Label = 'Base64-kodierter PowerShell-Befehl (-EncodedCommand)'; Regex = '(?i)(?:^|\s)[-/]e[a-z]*\s+[A-Za-z0-9+/]{20,}={0,2}(?:\s|$|")' }
-    @{ Id = 'FromBase64';      Points = 20; Label = 'Base64-Dekodierung im Skript (FromBase64String)';      Regex = '(?i)frombase64string' }
-    # Einzeln alltaeglich (Admin-Skripte, Installer); stark ist erst die Kombination "herunterladen und ausfuehren".
-    # 30 statt 50: auch offizielle Installer nutzen "irm https://... | iex" (Allowlist); ClickFix-Angriffe ebenso, daher nie unter "Verdaechtig".
-    @{ Id = 'DownloadCradle';  Points = 30; Label = 'Download-Cradle: Code wird heruntergeladen und direkt ausgefuehrt'; Regex ='(?is)\b(?:iex|invoke-expression)\b.{0,200}?(?:downloadstring|downloaddata|net\.webclient|invoke-webrequest|\biwr\b|invoke-restmethod|\birm\b)|(?:downloadstring|downloaddata|invoke-webrequest|\biwr\b|invoke-restmethod|\birm\b).{0,200}?\|\s*(?:iex|invoke-expression)\b' }
-    @{ Id = 'ReverseShell';    Points = 50; Label = 'Reverse Shell (TCP-Verbindung mit Befehls-Shell)';      Regex = '(?is)net\.sockets\.tcpclient.{0,300}?getstream|\bn(?:c|cat)(?:64)?(?:\.exe)?\s[^\r\n]{0,100}\s-e\s+\S*(?:cmd|powershell|sh)\b' }
-    @{ Id = 'OffensiveTool';   Points = 50; Label = 'Bekanntes Angriffswerkzeug (Reverse Shell, Credential-Dumping, AD-Aufklaerung)'; Regex = '(?i)\b(?:invoke-conptyshell|invoke-powershelltcp|powercat|invoke-kerberoast|rubeus|sharphound|invoke-bloodhound|powersploit|nishang)\b' }
-    # Bewusst ohne Credential-Dumping-/Shellcode-Werkzeugnamen: deren Klartext laesst AMSI dieses Skript blockieren.
-    @{ Id = 'Iex';             Points = 20; Label = 'Dynamische Code-Ausfuehrung (Invoke-Expression/IEX)';   Regex = '(?i)\b(?:iex|invoke-expression)\b' }
-    @{ Id = 'Download';        Points = 20; Label = 'Download-Funktion in Befehlszeile/Skript';              Regex ='(?i)downloadstring|downloadfile|downloaddata|net\.webclient|invoke-webrequest|\biwr\s|invoke-restmethod|start-bitstransfer|bitsadmin(?:\.exe)?\s+/transfer|certutil(?:\.exe)?\s.*-urlcache|\bcurl(?:\.exe)?\s.*\s-o\s' }
-    @{ Id = 'CertutilDecode';  Points = 25; Label = 'certutil -decode (Payload-Dekodierung)';                Regex = '(?i)certutil(?:\.exe)?\s.*-decode' }
-    @{ Id = 'HiddenWindow';    Points = 15; Label = 'Verstecktes Fenster (-WindowStyle Hidden)';            Regex = '(?i)[-/]w(?:indowstyle|indowstyl|indowsty|indowst|indows|indow|indo|ind|in|i)?\s+h(?:idden)?\b' }
-    @{ Id = 'ExecBypass';      Points = 10; Label = 'Ausfuehrungsrichtlinie umgangen (-ExecutionPolicy Bypass)'; Regex = '(?i)[-/]e(?:xecutionpolicy|xecutionpolic|xecution|xec|x|p)\s+(?:bypass|unrestricted)' }
-    @{ Id = 'ScriptProtocol';  Points = 30; Label = 'Skript-Protokoll (javascript:/vbscript:) in Befehlszeile'; Regex = '(?i)\b(?:javascript|vbscript):' }
-    @{ Id = 'Squiblydoo';      Points = 40; Label = 'regsvr32/scrobj-Technik (Squiblydoo)';                  Regex = '(?i)/i:\s*["'']?https?://|scrobj\.dll' }
-    @{ Id = 'MshtaUrl';        Points = 40; Label = 'mshta laedt Inhalt aus dem Internet';                    Regex = '(?i)mshta(?:\.exe)?["'']?\s+["'']?https?://' }
-    @{ Id = 'UncIp';           Points = 25; Label = 'Zugriff auf Netzwerkfreigabe per IP/WebDAV';              Regex = '(?i)\\\\\d{1,3}(?:\.\d{1,3}){3}(?:@\d+)?\\|@ssl\\|davwwwroot' }
-    @{ Id = 'UrlIp';           Points = 20; Label = 'URL mit nackter IP-Adresse';                             Regex = '(?i)https?://\d{1,3}(?:\.\d{1,3}){3}' }
-    @{ Id = 'AmsiBypass';      Points = 40; Label = 'AMSI-Umgehung';                                          Regex = '(?i)amsiutils|amsiinitfailed|amsiscanbuffer|amsicontext' }
-    @{ Id = 'DefenderTamper';  Points = 35; Label = 'Defender-Konfiguration wird per Befehl geaendert';      Regex = '(?i)(?:add|set)-mppreference|disablerealtimemonitoring|exclusionpath' }
-    @{ Id = 'RecoveryDelete';  Points = 50; Label = 'Loeschen von Schattenkopien/Backups (Ransomware-typisch)'; Regex = '(?i)vssadmin(?:\.exe)?\s+delete|wbadmin(?:\.exe)?\s+delete|recoveryenabled\s+no|shadowcopy\s+delete' }
-    @{ Id = 'Reflection';      Points = 25; Label = 'Laden von .NET-Assemblies aus dem Speicher';            Regex = '(?i)reflection\.assembly\]::load|\[system\.reflection\.assembly\]' }
-    @{ Id = 'CharObfuscation'; Points = 15; Label = 'Verschleierung (char-Arrays/-join/Caret-Escaping)';     Regex = '(?i)\[char\]\s*\d{2,3}\s*\+|-join\s*\(\s*\[char|(?:\^[a-z]){4,}' }
-    @{ Id = 'LoadExtension';   Points = 35; Label = 'Browser wird mit fremder Erweiterung gestartet (--load-extension)'; Regex = '(?i)--load-extension' }
-    @{ Id = 'UserAdd';         Points = 40; Label = 'Anlegen eines Benutzers / Aufnahme in eine Gruppe per net.exe'; Regex = '(?i)\bnet1?(?:\.exe)?\s+(?:user\s+\S+\s+\S+.*?/add|localgroup\s+\S+.*?/add)' }
-    @{ Id = 'TaskCreate';      Points = 20; Label = 'Geplante Aufgabe wird per Befehl angelegt';             Regex = '(?i)schtasks(?:\.exe)?\s+/create|register-scheduledtask' }
-    @{ Id = 'RunKeyAdd';       Points = 30; Label = 'Autostart-Registry-Schluessel wird per Befehl gesetzt'; Regex = '(?i)\\currentversion\\run(?:once)?\b.*(?:/v|-name|-value)|reg(?:\.exe)?\s+add\s+\S*\\run(?:once)?\b' }
-    @{ Id = 'HiddenAttrib';    Points = 10; Label = 'Datei wird versteckt (attrib +h)';                      Regex = '(?i)attrib(?:\.exe)?\s+[^\r\n]*\+h' }
-)
+# Muster liegen in config\patterns.json: als Daten statt Skriptcode, sonst stuft AMSI/EDR (z. B. TrendMicro "Fileless AMSI")
+# dieses Skript wegen der Signatur-Strings selbst als boesartig ein. Punkte werden im Analyzer addiert (gedeckelt).
+$script:B3nSuspiciousPatterns = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\config\patterns.json') -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })  # ForEach entpackt: PS 5.1 liefert das JSON-Array sonst als ein Objekt
 
 # ------------------------------------------------------------------------------------------- Logging / Status
 
