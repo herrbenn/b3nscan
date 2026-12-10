@@ -29,7 +29,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
 
 ## Qualität
-- [ ] Englische Fassung von README und Bericht.
+- [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
 
 ## Betrieb
 - [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).

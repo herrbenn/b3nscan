@@ -1,5 +1,7 @@
 # B3nHunt
 
+Deutsch | [English](README.en.md)
+
 DFIR-Triage für Windows nach einem AV-Alarm. B3nHunt beantwortet für **eine gemeldete Datei** (Pfad, SHA256 und/oder Dateiname):
 
 1. **Wurde sie ausgeführt?** Wann, von wem und wodurch (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell-Logs, LNK/JumpLists, Amcache/Shimcache …)?

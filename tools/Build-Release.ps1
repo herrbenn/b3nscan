@@ -38,7 +38,7 @@ function New-B3nZip {
     finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$core = @('B3nHunt.ps1', 'README.md', 'ToDos.md', 'lib', 'tests', 'tools\Import-B3nIoc.ps1', 'tools\Install-B3nHunt.ps1',
+$core = @('B3nHunt.ps1', 'README.md', 'README.en.md', 'ToDos.md', 'lib', 'tests', 'tools\Import-B3nIoc.ps1', 'tools\Install-B3nHunt.ps1',
     'config\allowlist.json', 'config\patterns.json', 'config\ioc-hashes.txt', 'config\yara\README.txt')
 New-B3nZip -Name "B3nHunt-$Version.zip" -Items $core
 New-B3nZip -Name "B3nHunt-YARA-$Version.zip" -Items @('config\yara\signature-base')
