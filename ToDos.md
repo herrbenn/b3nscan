@@ -28,5 +28,6 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Englische Fassung von README und Bericht.
 
 ## Betrieb
+- [ ] Downloader/App-Installer für die eigene Website (Website folgt als eigenes Projekt). YARA dabei nicht als Rohtext-Regeln ausliefern, sondern kompiliert (`yarac64`) bzw. als optionalen Zusatz-Download; Installer und Skripte signieren.
 - [ ] Release-Paket als ZIP mit SHA256-Prüfsumme.
 - [ ] Optional signierte Release-Version.
