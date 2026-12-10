@@ -1,0 +1,120 @@
+﻿<#
+    Install-B3nHunt.ps1 - laedt B3nHunt aus den GitHub-Releases, prueft die SHA256 und installiert es.
+
+    Standard-Ziel ist %ProgramFiles%\B3nHunt (braucht Admin): B3nHunt laeuft selbst als Admin, ein fuer Benutzer
+    beschreibbarer Installationsordner wuerde das Unterschieben von Code erlauben.
+    Bei einem Update bleiben eigene Daten erhalten: config\allowlist.json, config\ioc-hashes.txt, Reports\ sowie
+    eigene YARA-Regeln; die bisherige B3nHunt.ps1 (mit eigenen Einstellungen oben) wird als B3nHunt.ps1.bak gesichert.
+
+    -WithYara laedt zusaetzlich das YARA-Regelpaket und yara64.exe (offizielles VirusTotal-Release, Pruefung ueber den
+    von GitHub veroeffentlichten SHA256-Digest). YARA-Regeln koennen AV-Fehlalarme ausloesen, daher nur auf Wunsch.
+
+    Beispiele:
+      .\Install-B3nHunt.ps1                      neueste Version
+      .\Install-B3nHunt.ps1 -Version 1.0.0 -WithYara
+      .\Install-B3nHunt.ps1 -ZipPath .\B3nHunt-1.0.0.zip -InstallDir D:\Tools\B3nHunt   (offline, .sha256 daneben)
+#>
+param(
+    [string]$Version = 'latest',
+    [string]$InstallDir = (Join-Path $env:ProgramFiles 'B3nHunt'),
+    [switch]$WithYara,
+    [string]$ZipPath,
+    [string]$Repo = 'herrbenn/b3nscan'
+)
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$ProgressPreference = 'SilentlyContinue'
+
+function Get-B3nFirstValue { foreach ($v in $args) { if ($v) { return $v } } }
+
+function Get-B3nRelease {
+    param([string]$Repository, [string]$Tag)
+    $u = if ($Tag -eq 'latest') { "https://api.github.com/repos/$Repository/releases/latest" } else { "https://api.github.com/repos/$Repository/releases/tags/v$Tag" }
+    Invoke-RestMethod -Uri $u -Headers @{ 'User-Agent' = 'B3nHunt-Installer' }
+}
+
+function Save-B3nAsset {
+    param($Release, [string]$Pattern, [string]$Dir)
+    $a = @($Release.assets | Where-Object { $_.name -match $Pattern }) | Select-Object -First 1
+    if (-not $a) { throw "Release $($Release.tag_name): keine Datei passend zu '$Pattern'" }
+    $p = Join-Path $Dir $a.name
+    Invoke-WebRequest -Uri $a.browser_download_url -OutFile $p -UseBasicParsing -Headers @{ 'User-Agent' = 'B3nHunt-Installer' }
+    [pscustomobject]@{ Path = $p; Digest = $(if ([string]$a.digest -match '^sha256:([0-9a-fA-F]{64})$') { $Matches[1].ToUpperInvariant() }) }
+}
+
+# Erwarteter Hash: aus <zip>.sha256 (Format "<hash>  <datei>"), sonst aus dem GitHub-Digest. Ohne Hash keine Installation.
+function Assert-B3nHash {
+    param([string]$File, [string]$Expected)
+    if ($Expected -notmatch '^[0-9A-Fa-f]{64}$') { throw "Keine pruefbare SHA256 fuer $([IO.Path]::GetFileName($File)) - Abbruch" }
+    $h = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
+    if ($h -ne $Expected.ToUpperInvariant()) { throw "SHA256 von $([IO.Path]::GetFileName($File)) stimmt nicht (erwartet $Expected, ist $h) - Abbruch" }
+    Write-Host "SHA256 ok: $([IO.Path]::GetFileName($File))"
+}
+
+function Read-B3nShaFile { param([string]$Path) if (Test-Path -LiteralPath $Path) { ((Get-Content -LiteralPath $Path -TotalCount 1) -split '\s+')[0] } }
+
+function Install-B3nZip {
+    param([string]$Zip, [string]$Target, [string[]]$Keep)
+    $stage = Join-Path $work 'stage'
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    Expand-Archive -LiteralPath $Zip -DestinationPath $stage
+    foreach ($f in Get-ChildItem -LiteralPath $stage -Recurse -File) {
+        $rel = $f.FullName.Substring($stage.Length).TrimStart('\')
+        $dst = Join-Path $Target $rel
+        if ($Keep -contains $rel -and (Test-Path -LiteralPath $dst)) { Write-Host "Behalten: $rel"; continue }
+        if ($rel -eq 'B3nHunt.ps1' -and (Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $dst -Destination "$dst.bak" -Force; Write-Host 'Gesichert: B3nHunt.ps1.bak (eigene Einstellungen ggf. uebernehmen)' }
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+        Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+    }
+}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($InstallDir.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase) -and -not $isAdmin) { throw "Fuer $InstallDir sind Administratorrechte noetig (PowerShell als Administrator starten)." }
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ("b3ninst_" + [IO.Path]::GetRandomFileName())
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+    $release = $null
+    if ($ZipPath) {
+        $zip = (Resolve-Path -LiteralPath $ZipPath).Path
+        Assert-B3nHash $zip (Read-B3nShaFile "$zip.sha256")
+    }
+    else {
+        $release = Get-B3nRelease $Repo $Version
+        Write-Host "Release: $($release.tag_name)"
+        $z = Save-B3nAsset $release '^B3nHunt-\d+\.\d+\.\d+\.zip$' $work
+        $s = Save-B3nAsset $release '^B3nHunt-\d+\.\d+\.\d+\.zip\.sha256$' $work
+        $zip = $z.Path
+        Assert-B3nHash $zip (Get-B3nFirstValue (Read-B3nShaFile $s.Path) $z.Digest)
+    }
+    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    Install-B3nZip -Zip $zip -Target $InstallDir -Keep @('config\allowlist.json', 'config\ioc-hashes.txt')
+
+    if ($WithYara) {
+        if ($ZipPath) {
+            $yz = Join-Path (Split-Path -Parent $zip) ([IO.Path]::GetFileName($zip) -replace '^B3nHunt-', 'B3nHunt-YARA-')
+            Assert-B3nHash $yz (Read-B3nShaFile "$yz.sha256")
+        }
+        else {
+            $y = Save-B3nAsset $release '^B3nHunt-YARA-\d+\.\d+\.\d+\.zip$' $work
+            $ys = Save-B3nAsset $release '^B3nHunt-YARA-\d+\.\d+\.\d+\.zip\.sha256$' $work
+            $yz = $y.Path
+            Assert-B3nHash $yz (Get-B3nFirstValue (Read-B3nShaFile $ys.Path) $y.Digest)
+        }
+        Install-B3nZip -Zip $yz -Target $InstallDir -Keep @()
+
+        $vt = Get-B3nRelease 'VirusTotal/yara' 'latest'
+        $bin = Save-B3nAsset $vt '^yara-.*-win64\.zip$' $work
+        Assert-B3nHash $bin.Path $bin.Digest
+        $ex = Join-Path $work 'yara'
+        Expand-Archive -LiteralPath $bin.Path -DestinationPath $ex
+        New-Item -ItemType Directory -Path (Join-Path $InstallDir 'tools') -Force | Out-Null
+        Copy-Item -LiteralPath (Get-ChildItem -LiteralPath $ex -Recurse -Filter yara64.exe | Select-Object -First 1).FullName -Destination (Join-Path $InstallDir 'tools\yara64.exe') -Force
+        Write-Host "YARA $($vt.tag_name) installiert."
+    }
+
+    Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Unblock-File
+    Write-Host "`nB3nHunt installiert in $InstallDir"
+    Write-Host "Start (als Administrator):  powershell -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'B3nHunt.ps1')`""
+}
+finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

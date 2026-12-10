@@ -4,3 +4,4 @@ Reports/
 .claude/
 *.zip
 tools/*.exe
+dist/

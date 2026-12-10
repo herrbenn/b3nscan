@@ -14,6 +14,8 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] `tools/Import-B3nIoc.ps1`: MalwareBazaar-CSV oder Hashlisten in die IOC-Liste übernehmen (Familienname als Bezeichnung, ohne Duplikate).
 - [x] DLL-Sideloading: unsignierte DLL neben signierter EXE in Benutzerpfad (stark, wenn sie den Namen einer System32-DLL trägt).
 - [x] YARA-Startpaket: 7 Regeldateien (69 Regeln) aus Neo23x0/signature-base unter `config/yara/signature-base/` (DRL 1.1).
+- [x] `tools/Build-Release.ps1`: Release-ZIPs (Grundpaket + separates YARA-Paket) mit `.sha256`.
+- [x] `tools/Install-B3nHunt.ps1`: Installer/Downloader aus GitHub-Releases, SHA256-Pflichtprüfung, Ziel `%ProgramFiles%\B3nHunt`, Updates behalten Allowlist/IOC-Liste, `-WithYara` lädt Regelpaket + offizielles `yara64.exe` (geprüft über GitHub-Digest).
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
@@ -28,6 +30,6 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Englische Fassung von README und Bericht.
 
 ## Betrieb
-- [ ] Downloader/App-Installer für die eigene Website (Website folgt als eigenes Projekt). YARA dabei nicht als Rohtext-Regeln ausliefern, sondern kompiliert (`yarac64`) bzw. als optionalen Zusatz-Download; Installer und Skripte signieren.
-- [ ] Release-Paket als ZIP mit SHA256-Prüfsumme.
+- [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
+- [ ] Erstes GitHub-Release anlegen (`.\tools\Build-Release.ps1 -Version 1.0.0`, Dateien aus `dist\` als Assets an Tag `v1.0.0`).
 - [ ] Optional signierte Release-Version.

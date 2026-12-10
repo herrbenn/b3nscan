@@ -99,3 +99,14 @@ config\allowlist.json    Allowlist
 docs\KONZEPT.md          Architektur, Checkliste, Scoring, Bericht, Grenzen, Neuaufsetzen vs. Bereinigen
 tests\Selftest.ps1       Selbsttest
 ```
+
+## Installation / Update
+
+Als Administrator:
+
+```powershell
+.\tools\Install-B3nHunt.ps1            # neueste Version nach %ProgramFiles%\B3nHunt
+.\tools\Install-B3nHunt.ps1 -WithYara  # zusaetzlich YARA-Regeln und yara64.exe
+```
+
+Der Installer prueft jede Datei per SHA256 und bricht bei Abweichung ab. Bei Updates bleiben `config\allowlist.json` und `config\ioc-hashes.txt` erhalten; die alte `B3nHunt.ps1` wird als `B3nHunt.ps1.bak` gesichert. Release bauen: `.\tools\Build-Release.ps1 -Version x.y.z`.
