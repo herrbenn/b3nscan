@@ -13,6 +13,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] Optionaler YARA-Scan (`config/yara/*.yar`, `yara64.exe` in `tools/`), nur für auffällige Dateien und Dateien in Benutzerpfaden, +60 Punkte je Treffer.
 - [x] `tools/Import-B3nIoc.ps1`: MalwareBazaar-CSV oder Hashlisten in die IOC-Liste übernehmen (Familienname als Bezeichnung, ohne Duplikate).
 - [x] DLL-Sideloading: unsignierte DLL neben signierter EXE in Benutzerpfad (stark, wenn sie den Namen einer System32-DLL trägt).
+- [x] YARA-Regeln erweitert auf 322 Dateien (ca. 2.300 Regeln: gen/crime/mal/hktl/Webshells), 0 Fehlalarme auf 750 sauberen Dateien; Regeln werden über eine Index-Datei eingebunden (Befehlszeilenlimit).
 - [x] YARA-Startpaket: 7 Regeldateien (69 Regeln) aus Neo23x0/signature-base unter `config/yara/signature-base/` (DRL 1.1).
 - [x] `tools/Build-Release.ps1`: Release-ZIPs (Grundpaket + separates YARA-Paket) mit `.sha256`.
 - [x] `tools/Install-B3nHunt.ps1`: Installer/Downloader aus GitHub-Releases, SHA256-Pflichtprüfung, Ziel `%ProgramFiles%\B3nHunt`, Updates behalten Allowlist/IOC-Liste, `-WithYara` lädt Regelpaket + offizielles `yara64.exe` (geprüft über GitHub-Digest).

@@ -629,13 +629,17 @@ function Invoke-B3nYaraScan {
         $w = New-Object IO.StreamWriter((New-Object IO.FileStream($list, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)), (New-Object Text.UnicodeEncoding $false, $false))
         try { foreach ($p in $Paths) { $w.WriteLine($p) } } finally { $w.Dispose() }
         # -w: Warnungen aus. Regel-/Lesefehler kommen ueber stderr und werden nur protokolliert.
-        $out = & $Exe -w --scan-list @Rules $list 2>&1
+        # Viele Regeldateien sprengen die Befehlszeile (32k Zeichen): eine Index-Datei bindet alle per include ein.
+        $index = "$list.yar"
+        $iw = New-Object IO.StreamWriter((New-Object IO.FileStream($index, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)), (New-Object Text.UTF8Encoding $false))
+        try { foreach ($r in $Rules) { $iw.WriteLine('include "' + ([IO.Path]::GetFullPath($r) -replace '\\', '/' -replace '"', '') + '"') } } finally { $iw.Dispose() }
+        $out = & $Exe -w --scan-list $index $list 2>&1
         $err = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
         if ($err.Count) { Write-B3nLog "YARA: $($err[0])" WARN }
         ConvertFrom-B3nYaraOutput -Lines @($out | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { [string]$_ })
     }
     catch { Write-B3nLog "YARA-Scan fehlgeschlagen: $($_.Exception.Message)" WARN; @{} }
-    finally { Remove-Item -LiteralPath $list -Force -ErrorAction SilentlyContinue }
+    finally { Remove-Item -LiteralPath $list, "$list.yar" -Force -ErrorAction SilentlyContinue }
 }
 
 function Invoke-B3nAnalysis {
