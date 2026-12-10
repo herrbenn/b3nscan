@@ -20,12 +20,12 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] DLL-Sideloading in laufenden Prozessen: geladene, unsignierte DLLs aus Benutzerpfaden (nur Sideloading-Merkmale bzw. DLLs in Prozessen aus Windows/Programme; Plugin-DLLs von Profil-Apps werden nicht gemeldet).
 - [x] Selbsttest verlangt ein Positivbeispiel für jede Muster-ID und prüft Alltagsbefehle als Negativfälle.
 - [x] Laufende Prozesse, deren Programmdatei gelöscht wurde (Selbstlöschung), werden mit 50 Punkten gemeldet.
+- [x] YARA end-to-end mit echtem `yara64.exe` 4.6.0 getestet (alle 7 Regeldateien laden). Dabei zwei Fehler behoben: Dateiliste muss UTF-16LE sein, und unter PS 5.1 wurden auch .txt-Dateien als Regeln übergeben.
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
 - [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, Defender, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
-- [ ] YARA mit echtem `yara64.exe` und einer Regelsammlung end-to-end testen (bisher nur mit simuliertem Programm getestet).
 
 ## Qualität
 - [ ] Englische Fassung von README und Bericht.

@@ -167,7 +167,7 @@ $result = Invoke-B3nCollection -Config $cfg
     $yara = $null
     if (-not $isRemote) {
         $yExe = Get-B3nFirst $YaraExe (Join-Path $PSScriptRoot 'tools\yara64.exe' | Where-Object { Test-Path -LiteralPath $_ })
-        $yRules = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'config\yara') -Include *.yar, *.yara -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        $yRules = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'config\yara') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.yar', '.yara' } | ForEach-Object { $_.FullName })
         if ($yExe -and $yRules.Count) { $yara = @{ Exe = $yExe; Rules = $yRules } }
         elseif ($yRules.Count) { Write-B3nLog 'YARA-Regeln vorhanden, aber yara64.exe nicht gefunden - YARA-Scan uebersprungen' WARN }
     }

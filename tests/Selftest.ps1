@@ -348,6 +348,19 @@ try {
         try { $m = Invoke-B3nYaraScan -Exe $fake -Rules @('r.yar') -Paths @('C:\x\a b.exe') } finally { Remove-Item -LiteralPath $fake -Force }
         @($m['c:\x\a b.exe']) -contains 'Fake_Rule' -and (Invoke-B3nYaraScan -Exe $fake -Rules @('r.yar') -Paths @()).Count -eq 0
     }
+    Assert-B3n 'YARA echt (nur wenn tools\yara64.exe vorhanden): mitgelieferte Regeln laden, Testmarker wird gefunden' {
+        $yx = Join-Path $root 'tools\yara64.exe'
+        if (-not (Test-Path -LiteralPath $yx)) { return $true }
+        $d = Join-Path $env:TEMP "b3n_yreal_$PID"; New-Item -ItemType Directory $d -Force | Out-Null
+        try {
+            'rule B3n_Testmarker { strings: $a = "B3N_YARA_TESTMARKER_42" condition: $a }' | Set-Content (Join-Path $d 't.yar') -Encoding ASCII
+            'x B3N_YARA_TESTMARKER_42' | Set-Content (Join-Path $d 'probe a.txt') -Encoding ASCII
+            $rules = @((Join-Path $d 't.yar')) + @(Get-ChildItem -LiteralPath (Join-Path $root 'config\yara') -Recurse -File | Where-Object { $_.Extension -in '.yar', '.yara' } | ForEach-Object { $_.FullName })
+            $m = Invoke-B3nYaraScan -Exe $yx -Rules $rules -Paths @((Join-Path $d 'probe a.txt'), "$env:SystemRoot\System32\notepad.exe")
+            $m.Count -eq 1 -and @($m[(Join-Path $d 'probe a.txt').ToLowerInvariant()]) -contains 'B3n_Testmarker'
+        }
+        finally { Remove-Item $d -Recurse -Force }
+    }
     Assert-B3n 'IOC-Import: MalwareBazaar-CSV und Hashliste, ohne Duplikate' {
         $d = Join-Path $env:TEMP "b3n_iocimp_$PID"; New-Item -ItemType Directory $d -Force | Out-Null
         try {

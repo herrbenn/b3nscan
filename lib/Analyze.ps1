@@ -625,7 +625,8 @@ function Invoke-B3nYaraScan {
     $list = Join-Path $env:TEMP ("b3n_yara_" + [IO.Path]::GetRandomFileName())
     try {
         # CreateNew + Zufallsname: keine vorab angelegte/fremde Datei uebernehmen.
-        $w = New-Object IO.StreamWriter((New-Object IO.FileStream($list, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)), (New-Object Text.UTF8Encoding $false))
+        # yara64 (Windows) liest --scan-list als UTF-16LE ohne BOM; UTF-8/ASCII ergibt "could not open file" (getestet mit 4.6.0).
+        $w = New-Object IO.StreamWriter((New-Object IO.FileStream($list, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)), (New-Object Text.UnicodeEncoding $false, $false))
         try { foreach ($p in $Paths) { $w.WriteLine($p) } } finally { $w.Dispose() }
         # -w: Warnungen aus. Regel-/Lesefehler kommen ueber stderr und werden nur protokolliert.
         $out = & $Exe -w --scan-list @Rules $list 2>&1
