@@ -40,7 +40,7 @@ $VirusTotalApiKey = ''
 $VirusTotalMaxLookups = 25
 $VirusTotalPublicApi = $true      # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
 
-# YARA (optional): Regeln aus config\yara\*.yar gegen auffaellige Dateien. Leer = yara64.exe in tools\ oder PATH suchen.
+# YARA (optional): Regeln aus config\yara\*.yar gegen auffaellige Dateien. Leer = tools\yara64.exe (kein PATH: das Skript laeuft meist als Admin).
 # Nur bei lokaler Untersuchung (Remote-Pfade sind hier nicht lesbar).
 $YaraExe = ''
 
@@ -166,7 +166,7 @@ $result = Invoke-B3nCollection -Config $cfg
     if ($VirusTotalApiKey) { $vt = @{ ApiKey = $VirusTotalApiKey; Max = [int]$VirusTotalMaxLookups; Public = [bool]$VirusTotalPublicApi } }
     $yara = $null
     if (-not $isRemote) {
-        $yExe = Get-B3nFirst $YaraExe (Join-Path $PSScriptRoot 'tools\yara64.exe' | Where-Object { Test-Path -LiteralPath $_ }) ((Get-Command yara64.exe, yara.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source)
+        $yExe = Get-B3nFirst $YaraExe (Join-Path $PSScriptRoot 'tools\yara64.exe' | Where-Object { Test-Path -LiteralPath $_ })
         $yRules = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'config\yara') -Include *.yar, *.yara -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
         if ($yExe -and $yRules.Count) { $yara = @{ Exe = $yExe; Rules = $yRules } }
         elseif ($yRules.Count) { Write-B3nLog 'YARA-Regeln vorhanden, aber yara64.exe nicht gefunden - YARA-Scan uebersprungen' WARN }

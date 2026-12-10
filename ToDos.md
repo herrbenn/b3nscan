@@ -10,7 +10,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] Sysmon 8 (Remote-Thread/Injektion) und 10 (Zugriff auf LSASS) aus Benutzer- und Fremdpfaden.
 - [x] Musterdatei wird beim Start geprüft (Pflichtfelder, gültiger Regex).
 - [x] CI: GitHub Actions führt den Selftest unter Windows PowerShell 5.1 aus.
-- [x] Optionaler YARA-Scan (`config/yara/*.yar`, `yara64.exe` in `tools/` oder PATH), nur für auffällige Dateien und Dateien in Benutzerpfaden, +60 Punkte je Treffer.
+- [x] Optionaler YARA-Scan (`config/yara/*.yar`, `yara64.exe` in `tools/`), nur für auffällige Dateien und Dateien in Benutzerpfaden, +60 Punkte je Treffer.
 - [x] `tools/Import-B3nIoc.ps1`: MalwareBazaar-CSV oder Hashlisten in die IOC-Liste übernehmen (Familienname als Bezeichnung, ohne Duplikate).
 - [x] DLL-Sideloading: unsignierte DLL neben signierter EXE in Benutzerpfad (stark, wenn sie den Namen einer System32-DLL trägt).
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
