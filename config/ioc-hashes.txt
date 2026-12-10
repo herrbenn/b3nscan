@@ -1,0 +1,4 @@
+# Lokale IOC-Liste: bekannte Schadcode-Hashes (SHA256), offline abgeglichen.
+# Eine SHA256 pro Zeile, optional mit Bezeichnung: HASH;Bezeichnung
+# Treffer erhoehen den Score eines Fundes um 80 Punkte (Kritisch).
+# Quellen z. B.: MalwareBazaar-Export, eigene Vorfaelle, Hinweise des Herstellers.

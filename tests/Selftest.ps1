@@ -296,6 +296,16 @@ try {
         (& $ids 'sc.exe config Spooler binPath= "C:\Users\Public\x.exe"') -contains 'ServiceCreate' -and
         @(Get-B3nPatternHits 'sc.exe query Spooler').Count -eq 0
     }
+    Assert-B3n 'IOC-Liste: Hash mit/ohne Bezeichnung, Kommentare, Kleinschreibung' {
+        $iocFile = Join-Path $env:TEMP "b3n_ioc_$PID.txt"
+        "# Kommentar`n$('a' * 64);Testfamilie`n$('B' * 64)`nkein-hash" | Set-Content -LiteralPath $iocFile -Encoding UTF8
+        try { $m = Import-B3nIocHashes $iocFile } finally { Remove-Item -LiteralPath $iocFile -Force }
+        $m.Count -eq 2 -and $m[('A' * 64)] -eq 'Testfamilie' -and $m.ContainsKey(('B' * 64)) -and
+        (Import-B3nIocHashes 'C:\gibt\es\nicht.txt').Count -eq 0
+    }
+    Assert-B3n 'Sysmon 8/10: Flags fuer Injektion und LSASS-Zugriff sind bewertet' {
+        $script:B3nFlagRules['RemoteThreadInjection'][0] -ge 25 -and $script:B3nFlagRules['LsassAccess'][0] -ge 60
+    }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and
         $null -eq (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\Vendor\x.exe') -and (Get-B3nDropZone 'C:\Users\bob\Downloads\setup.exe') -eq 'Staging'

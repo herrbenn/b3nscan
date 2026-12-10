@@ -56,6 +56,10 @@ $script:B3nProxyLoaders = @('rundll32.exe', 'regsvr32.exe', 'mshta.exe', 'instal
 # Muster liegen in config\patterns.json: als Daten statt Skriptcode, sonst stuft AMSI/EDR (z. B. TrendMicro "Fileless AMSI")
 # dieses Skript wegen der Signatur-Strings selbst als boesartig ein. Punkte werden im Analyzer addiert (gedeckelt).
 $script:B3nSuspiciousPatterns = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\config\patterns.json') -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })  # ForEach entpackt: PS 5.1 liefert das JSON-Array sonst als ein Objekt
+foreach ($p in $script:B3nSuspiciousPatterns) {
+    if (-not $p.Id -or -not $p.Label -or -not $p.Regex -or $p.Points -isnot [int]) { throw "config\patterns.json: Eintrag '$($p.Id)' braucht Id, Label, Regex und ganzzahlige Points" }
+    try { [void][regex]::new($p.Regex) } catch { throw "config\patterns.json: Regex von '$($p.Id)' ist ungueltig: $($_.Exception.InnerException.Message)" }
+}
 
 # ------------------------------------------------------------------------------------------- Logging / Status
 

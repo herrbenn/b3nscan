@@ -462,7 +462,7 @@ function Get-B3nProcessEvents {
     }
 
     # --- Sysmon
-    $sy = Get-B3nEvents -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3, 11, 13, 15, 22
+    $sy = Get-B3nEvents -LogName 'Microsoft-Windows-Sysmon/Operational' -Id 1, 3, 8, 10, 11, 13, 15, 22
     if ($null -eq $sy) { Add-B3nCheckNote 'Sysmon nicht installiert'; return }
     $persistRegex = '(?i)\\CurrentVersion\\Run|\\Image File Execution Options\\|\\Winlogon\\|\\Services\\[^\\]+\\(ImagePath|ServiceDll|FailureCommand)|\\InprocServer32|\\LocalServer32|AppInit_DLLs|\\Active Setup\\|UserInitMprLogonScript|\\Windows Defender\\Exclusions|\\Policies\\Explorer\\Run|\\SilentProcessExit\\|\\Office test\\'
     foreach ($e in $sy) {
@@ -505,6 +505,30 @@ function Get-B3nProcessEvents {
                 -Title "$what (Sysmon): $([IO.Path]::GetFileName($tf)) durch $imgLeaf" -Name ([IO.Path]::GetFileName($tf)) `
                 -Time $x.TimeUtc -TimeKind $what -User $d['User'] -Path $tf -Location "Sysmon/$($x.Id)" -Sha256 $sha `
                 -Details @{ CreatedBy = $img; Contents = $d['Contents'] }
+        }
+        elseif ($x.Id -eq 8 -or $x.Id -eq 10) {
+            # 8 = CreateRemoteThread, 10 = ProcessAccess. Nur Quellen ausserhalb von Windows/Programme; bei 10 nur Zugriff auf LSASS.
+            $src = $d['SourceImage']; $dst = [string]$d['TargetImage']
+            if ($x.Id -eq 10 -and $dst -notmatch '(?i)\\lsass\.exe$') { continue }
+            if (-not ((Test-B3nTargetText $src) -or (Get-B3nPathClass $src) -in 'UserWritable', 'Other', 'Network')) { continue }
+            $srcLeaf = [IO.Path]::GetFileName([string]$src)
+            $flag, $title = if ($x.Id -eq 8) { 'RemoteThreadInjection', "Thread in fremdem Prozess gestartet: $srcLeaf -> $([IO.Path]::GetFileName($dst))" } else { 'LsassAccess', "Zugriff auf LSASS-Speicher: $srcLeaf" }
+            New-B3nArtifact -Check "Sysmon$($x.Id)" -Category Execution -ExecEvidence Strong -Flags $flag `
+                -Title $title -Name $srcLeaf -Time $x.TimeUtc -TimeKind $(if ($x.Id -eq 8) { 'Remote-Thread' } else { 'Prozesszugriff' }) `
+                -User $d['SourceUser'] -Path $src -Location "Sysmon/$($x.Id)" -FileInfo (Get-B3nFileInfoIfRelevant $src) `
+                -Details @{ TargetImage = $dst; GrantedAccess = $d['GrantedAccess']; StartFunction = $d['StartFunction']; CallTrace = $d['CallTrace'] }
+        }
+        elseif ($x.Id -eq 8 -or $x.Id -eq 10) {
+            # 8 = CreateRemoteThread, 10 = ProcessAccess. Nur Quellen ausserhalb von Windows/Programme; bei 10 nur Zugriff auf LSASS.
+            $src = $d['SourceImage']; $dst = [string]$d['TargetImage']
+            if ($x.Id -eq 10 -and $dst -notmatch '(?i)\\lsass\.exe$') { continue }
+            if (-not ((Test-B3nTargetText $src) -or (Get-B3nPathClass $src) -in 'UserWritable', 'Other', 'Network')) { continue }
+            $srcLeaf = [IO.Path]::GetFileName([string]$src)
+            $flag, $title = if ($x.Id -eq 8) { 'RemoteThreadInjection', "Thread in fremdem Prozess gestartet: $srcLeaf -> $([IO.Path]::GetFileName($dst))" } else { 'LsassAccess', "Zugriff auf LSASS-Speicher: $srcLeaf" }
+            New-B3nArtifact -Check "Sysmon$($x.Id)" -Category Execution -ExecEvidence Strong -Flags $flag `
+                -Title $title -Name $srcLeaf -Time $x.TimeUtc -TimeKind $(if ($x.Id -eq 8) { 'Remote-Thread' } else { 'Prozesszugriff' }) `
+                -User $d['SourceUser'] -Path $src -Location "Sysmon/$($x.Id)" -FileInfo (Get-B3nFileInfoIfRelevant $src) `
+                -Details @{ TargetImage = $dst; GrantedAccess = $d['GrantedAccess']; StartFunction = $d['StartFunction']; CallTrace = $d['CallTrace'] }
         }
         elseif ($x.Id -eq 13) {
             if ($d['TargetObject'] -notmatch $persistRegex) { continue }

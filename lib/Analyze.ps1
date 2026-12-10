@@ -11,6 +11,8 @@ $script:B3nFlagRules = @{
     OfficeChildProcess            = @(50, 'Von einer Office-Anwendung gestartetes Skript-/Systemwerkzeug')
     NetworkConnection             = @(10, 'Netzwerkverbindung des Prozesses')
     RegistryPersistenceEvent      = @(30, 'Autostart-Registrywert wurde gesetzt (Sysmon 13)')
+    RemoteThreadInjection         = @(50, 'Programm aus Benutzer-/Fremdpfad startet Thread in anderem Prozess (Code-Injektion, Sysmon 8)')
+    LsassAccess                   = @(60, 'Programm aus Benutzer-/Fremdpfad greift auf LSASS zu (Passwort-Diebstahl, Sysmon 10)')
     PsSuspiciousBlock             = @(15, 'PowerShell hat den Skriptblock selbst als verdaechtig protokolliert')
     PsDowngrade                   = @(40, 'PowerShell 2.0 gestartet (umgeht Logging und AMSI)')
     DefenderActionFailed          = @(70, 'Defender-Aktion fehlgeschlagen - Bedrohung moeglicherweise noch aktiv')
@@ -586,6 +588,18 @@ function Merge-B3nDuplicateFindings {
     }
 }
 
+function Import-B3nIocHashes {
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $map }
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        $l = ($line -replace '#.*$', '').Trim()
+        if ($l -match '^([0-9A-Fa-f]{64})\s*(?:[;,\t]\s*(.*))?$') { $map[$Matches[1].ToUpperInvariant()] = [string]$Matches[2] }
+        elseif ($l) { Write-B3nLog "IOC-Liste: Zeile ignoriert (keine SHA256): $l" WARN }
+    }
+    $map
+}
+
 function Invoke-B3nAnalysis {
     param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal)
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
@@ -601,6 +615,22 @@ function Invoke-B3nAnalysis {
     $findings = @($Collection.Artifacts | Where-Object { $_ })
     Write-B3nLog "Analyse: $($findings.Count) Artefakte werden bewertet"
     foreach ($a in $findings) { Measure-B3nArtifact -Artifact $a -Ctx $ctx }
+
+    # Lokale IOC-Liste (offline): eine SHA256 je Zeile, optional "HASH;Bezeichnung", '#' = Kommentar.
+    $ioc = Import-B3nIocHashes (Join-Path $PSScriptRoot '..\config\ioc-hashes.txt')
+    if ($ioc.Count) {
+        $iocHits = 0
+        foreach ($f in $findings) {
+            $hs = @(@($f.Sha256) + @(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ } | ForEach-Object { $_.Sha256 }) | Where-Object { $_ } | ForEach-Object { ([string]$_).ToUpperInvariant() } | Select-Object -Unique)
+            $hit = @($hs | Where-Object { $ioc.ContainsKey($_) }) | Select-Object -First 1
+            if (-not $hit) { continue }
+            $iocHits++
+            $f.Reasons = @($f.Reasons) + @(New-B3nReason 80 "Hash steht auf der lokalen IOC-Liste$(if ($ioc[$hit]) { " ($($ioc[$hit]))" })")
+            $f.Score = [int]$f.Score + 80
+            $f.Severity = Get-B3nSeverity $f.Score
+        }
+        Write-B3nLog "IOC-Abgleich: $($ioc.Count) Hashes geladen, $iocHits Treffer"
+    }
 
     $vtResults = @{}
     if ($VirusTotal -and $VirusTotal.ApiKey) {

@@ -70,6 +70,8 @@ Sicherungen liegen in `Reports\Backup_<Zeit>` (remote: `%ProgramData%\B3nHunt\Ba
 
 `config\allowlist.json` enthält vertrauenswürdige Herausgeber (`trustedPublishers`, nur bei gültiger Signatur) und Einträge mit den Kriterien `check`, `name`, `pathRegex`, `commandLineRegex`, `titleRegex`, `signer`, `sha256` (alle angegebenen müssen zutreffen). Funde mit Bezug zur gemeldeten Datei werden nie ausgeblendet. Pfad-Einträge möglichst mit `signer` absichern.
 
+`config\patterns.json` enthält die Befehlsmuster (Id, Points, Label, Regex). Sie liegen bewusst als Daten vor und nicht im Skriptcode, damit AMSI-Scanner das Tool nicht selbst als Schadcode einstufen. `config\ioc-hashes.txt` ist eine optionale, lokale Liste bekannter Schadcode-Hashes (eine SHA256 pro Zeile, optional `;Bezeichnung`). Treffer werden offline abgeglichen und geben +80 Punkte.
+
 ## Selbsttest
 
 ```powershell

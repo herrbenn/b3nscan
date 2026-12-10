@@ -1,0 +1,14 @@
+name: Selftest
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Selftest (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tests\Selftest.ps1
