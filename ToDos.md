@@ -13,6 +13,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] Optionaler YARA-Scan (`config/yara/*.yar`, `yara64.exe` in `tools/`), nur für auffällige Dateien und Dateien in Benutzerpfaden, +60 Punkte je Treffer.
 - [x] `tools/Import-B3nIoc.ps1`: MalwareBazaar-CSV oder Hashlisten in die IOC-Liste übernehmen (Familienname als Bezeichnung, ohne Duplikate).
 - [x] DLL-Sideloading: unsignierte DLL neben signierter EXE in Benutzerpfad (stark, wenn sie den Namen einer System32-DLL trägt).
+- [x] YARA-Startpaket: 7 Regeldateien (69 Regeln) aus Neo23x0/signature-base unter `config/yara/signature-base/` (DRL 1.1).
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
