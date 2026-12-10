@@ -19,7 +19,6 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, Defender, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
 - [ ] Prozesse mit entladenem/gelöschtem Image (Process Hollowing) heuristisch erkennen.
 - [ ] Muster für ClickFix/Fake-CAPTCHA (`mshta`/`powershell` aus RunMRU) verfeinern.
-
 - [ ] YARA mit echtem `yara64.exe` und einer Regelsammlung end-to-end testen (bisher nur mit simuliertem Programm getestet).
 - [ ] DLL-Sideloading auch für bereits laufende Prozesse prüfen (geladene Module statt nur Dateisystem-Sweep).
 
