@@ -16,17 +16,17 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] YARA-Startpaket: 7 Regeldateien (69 Regeln) aus Neo23x0/signature-base unter `config/yara/signature-base/` (DRL 1.1).
 - [x] `tools/Build-Release.ps1`: Release-ZIPs (Grundpaket + separates YARA-Paket) mit `.sha256`.
 - [x] `tools/Install-B3nHunt.ps1`: Installer/Downloader aus GitHub-Releases, SHA256-Pflichtprüfung, Ziel `%ProgramFiles%\B3nHunt`, Updates behalten Allowlist/IOC-Liste, `-WithYara` lädt Regelpaket + offizielles `yara64.exe` (geprüft über GitHub-Digest).
+- [x] ClickFix/Fake-CAPTCHA: Win+R-Befehle mit Interpreter + URL (+35) und Köder-Kommentar `# I am not a robot … Verification ID` (Muster `ClickFixLure`, +40).
+- [x] DLL-Sideloading in laufenden Prozessen: geladene, unsignierte DLLs aus Benutzerpfaden (nur Sideloading-Merkmale bzw. DLLs in Prozessen aus Windows/Programme; Plugin-DLLs von Profil-Apps werden nicht gemeldet).
+- [x] Selbsttest verlangt ein Positivbeispiel für jede Muster-ID und prüft Alltagsbefehle als Negativfälle.
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
 - [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, Defender, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
 - [ ] Prozesse mit entladenem/gelöschtem Image (Process Hollowing) heuristisch erkennen.
-- [ ] Muster für ClickFix/Fake-CAPTCHA (`mshta`/`powershell` aus RunMRU) verfeinern.
 - [ ] YARA mit echtem `yara64.exe` und einer Regelsammlung end-to-end testen (bisher nur mit simuliertem Programm getestet).
-- [ ] DLL-Sideloading auch für bereits laufende Prozesse prüfen (geladene Module statt nur Dateisystem-Sweep).
 
 ## Qualität
-- [ ] Testfälle für alle Muster-IDs in `tests/Selftest.ps1`, auch Negativfälle (keine False Positives).
 - [ ] Englische Fassung von README und Bericht.
 
 ## Betrieb

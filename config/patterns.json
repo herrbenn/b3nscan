@@ -202,5 +202,11 @@
     "Points": 30,
     "Label": "PowerShell-2.0-Downgrade in Befehlszeile (umgeht Logging)",
     "Regex": "(?i)powershell(?:\\.exe)?[\"']?\\s+(?:-\\S+\\s+)*-v(?:ersion)?\\s+2(?:\\.0)?\\b"
+  },
+  {
+    "Id": "ClickFixLure",
+    "Points": 40,
+    "Label": "Koeder-Kommentar am Befehlsende (Fake-CAPTCHA/ClickFix: \"I am not a robot\" o. ae.)",
+    "Regex": "(?i)#\\s*[^\\r\\n]{0,60}(?:not\\s+a\\s+robot|captcha\\s+verif|human\\s+verif|verification\\s+id|ray\\s+id)"
   }
 ]

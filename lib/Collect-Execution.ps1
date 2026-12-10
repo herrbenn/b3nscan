@@ -337,6 +337,13 @@ function Get-B3nBam {
 
 # ------------------------------------------------------------------------------------------- RecentDocs / RunMRU
 
+# ClickFix/Fake-CAPTCHA: Opfer fuegen per Win+R einen Befehl ein, der einen Interpreter mit einer URL startet.
+function Get-B3nRunDialogFlags {
+    param([string]$Command)
+    if ($Command -match '(?i)^\s*"?(?:[a-z]:\\[^"]*\\)?(?:powershell|pwsh|mshta|cmd|curl|msiexec|rundll32|regsvr32|wscript|cscript|certutil|bitsadmin|conhost|forfiles)(?:\.exe)?\b' -and
+        $Command -match '(?i)https?://|\\\\[^\\\s]+@ssl\\|\b\d{1,3}(?:\.\d{1,3}){3}\b') { 'RunDialogInterpreterUrl' }
+}
+
 function Get-B3nRecentDocs {
     foreach ($u in Get-B3nUsersWithHive) {
         # RunMRU: Befehle aus dem Ausfuehren-Dialog (Win+R) - typisch fuer "ClickFix"/Fake-CAPTCHA-Angriffe.
@@ -349,7 +356,7 @@ function Get-B3nRecentDocs {
                 $cmd = ([string]$k.Values[$n]) -replace '\\1$', ''
                 $isNewest = ($order.Length -gt 0 -and $order[0] -eq $n[0])
                 $r = Resolve-B3nCommand -CommandLine $cmd -ProfilePath $u.ProfilePath
-                New-B3nArtifact -Check 'RunMRU' -Category Execution -ExecEvidence Strong `
+                New-B3nArtifact -Check 'RunMRU' -Category Execution -ExecEvidence Strong -Flags @(Get-B3nRunDialogFlags $cmd) `
                     -Title "Ausfuehren-Dialog (Win+R): $cmd" -Name $n -Time $(if ($isNewest) { $k.LastWriteUtc }) -TimeKind 'Zuletzt eingegebener Befehl' `
                     -User $u.User -Path $r.Exe -CommandLine $cmd -Location "HKU\$($u.Sid)\$rel" -ArgFiles (Get-B3nArgFileInfos $r) -Urls $r.Urls `
                     -Details @{ MRUPosition = $order.IndexOf($n); Hinweis = 'Zeitstempel nur fuer den neuesten Eintrag bekannt' } `

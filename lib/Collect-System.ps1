@@ -216,6 +216,37 @@ function Get-B3nProcesses {
     }
 }
 
+# Geladene DLLs aus Benutzer-/Fremdpfaden, die nicht gueltig signiert sind (Sideloading in laufende Prozesse).
+# Nur Pfadklasse UserWritable/Other wird signaturgeprueft - System-/Programme-DLLs kosten sonst Minuten.
+function Get-B3nLoadedModules {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $denied = 0
+    foreach ($p in Get-Process) {
+        $mods = try { @($p.Modules) } catch { $denied++; @() }
+        foreach ($m in $mods) {
+            $path = [string]$m.FileName
+            if (-not $path -or [IO.Path]::GetExtension($path) -ne '.dll' -or -not $seen.Add($path)) { continue }
+            if ((Get-B3nPathClass $path) -notin 'UserWritable', 'Other') { continue }
+            $info = Get-B3nFileInfo $path
+            if (-not $info -or -not $info.Exists -or $info.SigStatus -eq 'Valid') { continue }
+            # Apps im Profil (Electron, Plugins) laden massenhaft eigene unsignierte DLLs - nur melden, wenn es nach
+            # Sideloading aussieht oder ein Prozess aus Windows/Programme eine unsignierte DLL aus dem Benutzerpfad laedt.
+            $flag = Get-B3nSideloadFlag $info
+            if (-not $flag) {
+                $procPath = try { $p.Path } catch { $null }
+                if ($procPath -and (Get-B3nPathClass $procPath) -notin 'UserWritable', 'Other', 'Network') { $flag = 'UnsignedModuleUserPath' } else { continue }
+            }
+            New-B3nArtifact -Check 'LoadedModule' -Category Execution -ExecEvidence Strong `
+                -Title "Geladene DLL: $([IO.Path]::GetFileName($path)) in $($p.ProcessName) (PID $($p.Id))" -Name ([IO.Path]::GetFileName($path)) `
+                -Time $info.CreatedUtc -TimeKind 'DLL-Datei angelegt' -Path $path -Location "PID $($p.Id)" -FileInfo $info -Sha256 $info.Sha256 `
+                -Flags $flag `
+                -Details @{ ProcessId = $p.Id; Process = $p.ProcessName; ProcessPath = $(try { $p.Path } catch { $null }) } `
+                -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Prozess $($p.Id) beenden, danach DLL sichern/quarantaenisieren" })
+        }
+    }
+    if ($denied) { Add-B3nCheckNote "$denied Prozesse ohne Zugriff auf die Modulliste (ohne Admin bzw. geschuetzte Prozesse)" }
+}
+
 # ------------------------------------------------------------------------------------------- Konten und Gruppen
 
 function Get-B3nAccountChanges {
