@@ -30,7 +30,14 @@ function Get-B3nFirstValue { foreach ($v in $args) { if ($v) { return $v } } }
 function Get-B3nRelease {
     param([string]$Repository, [string]$Tag)
     $u = if ($Tag -eq 'latest') { "https://api.github.com/repos/$Repository/releases/latest" } else { "https://api.github.com/repos/$Repository/releases/tags/v$Tag" }
-    Invoke-RestMethod -Uri $u -Headers @{ 'User-Agent' = 'B3nHunt-Installer' }
+    try { Invoke-RestMethod -Uri $u -Headers @{ 'User-Agent' = 'B3nHunt-Installer' } }
+    catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+            $what = if ($Tag -eq 'latest') { 'noch kein Release' } else { "kein Release mit Tag v$Tag" }
+            throw "https://github.com/$Repository hat $what. Offline installieren: .\tools\Build-Release.ps1 -Version x.y.z, dann -ZipPath .\dist\B3nHunt-x.y.z.zip"
+        }
+        throw
+    }
 }
 
 function Save-B3nAsset {
