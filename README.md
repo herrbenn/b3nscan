@@ -1,4 +1,4 @@
-# B3nHunt
+# B3nScan
 
 Deutsch | [English](README.en.md)
 
