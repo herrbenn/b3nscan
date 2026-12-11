@@ -3,6 +3,7 @@
 Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Erledigt (2026-12)
+- [x] Erstes GitHub-Release v1.0.0 (2026-12-11) mit Grund- und YARA-Paket samt `.sha256`; Installation per `Install-B3nHunt.ps1 -WithYara` aus dem Release getestet.
 - [x] Lehren aus KT14WKS03 (übersehene Python-Loader-Infektion): `UnknownError` ohne Zertifikat gilt als nicht signiert (.bat/.py), `.py`/`.pyw` sind Skripte, Interpreter mit Profil-Skript im Autostart ist ein starkes Merkmal, mitgebrachte Interpreter-Kopie im Profil (+35), neues Muster `DefenderExclusionLoader`, kritischer Autostart führt zu „Neuaufsetzen“, `Recent\*.lnk` ist keine Doppelendung, gelöschte Anwendungsprotokolle nur noch `LogClearedApp` (20, keine Kompromittierung), doppelt vergebenes Sideload-Flag entfernt. Regressionstests im Selftest.
 - [x] Dateisystem-Sweep: `.py/.pyw/.bat/.cmd/.ps1/.vbs/.hta` im Zeitfenster unter `C:\Users\` auch außerhalb der Ablageorte (`.js` bewusst nicht). Auf einem sauberen Rechner noch auf Rauschen prüfen.
 - [x] Offline-Neuanalyse: `$SaveCollection` speichert die Rohsammlung als `.clixml`, `$FromCollection` analysiert sie ohne Sammeln neu (Regeländerungen gegen echte Datensätze prüfen).
@@ -38,5 +39,4 @@ Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Betrieb
 - [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
-- [ ] Erstes GitHub-Release anlegen (`.\tools\Build-Release.ps1 -Version 1.0.0`, Dateien aus `dist\` als Assets an Tag `v1.0.0`).
 - [ ] Optional signierte Release-Version.
