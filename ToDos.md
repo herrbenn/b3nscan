@@ -28,8 +28,10 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] Bereits vorhanden: VirusTotal-Lookup (Opt-in mit API-Key), Sysmon 1/3/11/13/15/22, ScriptBlock-Logs 4104, RunMRU (ClickFix).
 
 ## Erkennung
-- [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, Defender, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
+- [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
+  - Defender geprüft (2026-12-11, Signaturen 1.465.48.0, Echtzeitschutz an): Repo, YARA-Regeln und Release-Zips ohne Fund; Selftest läuft unter AMSI ohne Block. Offen: Trend Micro.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
+  - Einschätzung: braucht `OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` auf fremde Prozesse. Genau dieses Muster werten EDRs als Credential-Theft-/Injection-Vorstufe (ASR-Regeln, Trend „Fileless“) – hohes Risiko, dass B3nHunt selbst blockiert wird. Empfehlung: nicht einbauen, bei Verdacht pe-sieve/hollows_hunter separat einsetzen.
 
 ## Qualität
 - [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
