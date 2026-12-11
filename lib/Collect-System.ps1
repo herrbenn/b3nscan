@@ -22,7 +22,7 @@ $script:B3nPeExtensions = @('.exe', '.dll', '.sys', '.scr', '.com', '.ocx', '.cp
 $script:B3nSweepSkipDirs = @('cache', 'code cache', 'gpucache', 'cache_data', 'cachestorage', 'scriptcache', 'grshadercache', 'shadercache', 'dawncache', 'dawngraphitecache', 'dawnwebgpucache', 'definition updates', 'winsxs',
     'node_modules', '.git', '__pycache__', 'site-packages')
 # Doppelte Endungen in Browser-Erweiterungen (Chrome-ID: 32 Zeichen a-p) sind Build-Artefakte (chunk.zip.js), keine Tarnung.
-$script:B3nDoubleExtBenignPath = '(?i)\\extensions\\[a-p]{32}\\'
+$script:B3nDoubleExtBenignPath = '(?i)\\extensions\\[a-p]{32}\\|\\Microsoft\\Windows\\Recent\\[^\\]+\.lnk$'
 $script:B3nArchiveExtensions = @('.zip', '.7z', '.rar', '.cab')
 $script:B3nDoubleExtRegex = '(?i)\.(pdf|docx?|xlsx?|pptx?|rtf|txt|csv|jpe?g|png|gif|bmp|zip|rar|7z|mp3|mp4|avi|mov|wav|html?)[\s_]*\.(exe|scr|com|pif|bat|cmd|js|jse|vbs|vbe|wsf|hta|lnk|ps1|msi|cpl|jar)$'
 
@@ -142,7 +142,6 @@ function Get-B3nFileSweep {
         if ($info.IsPE -and $script:B3nPeExtensions -notcontains $ext) { $flags += $(if ($ext -eq '.tmp') { 'PeTempFile' } else { 'ExtensionMismatchPE' }) }
         if ([IO.Path]::GetFileName($c.Path) -match $script:B3nDoubleExtRegex -and $c.Path -notmatch $script:B3nDoubleExtBenignPath) { $flags += 'DoubleExtension' }
         if ($info.Hidden -and ($info.IsPE -or (Test-B3nInterestingExtension $c.Path))) { $flags += 'HiddenFile' }
-        $sl = Get-B3nSideloadFlag $info; if ($sl) { $flags += $sl }
         $sl = Get-B3nSideloadFlag $info; if ($sl) { $flags += $sl }
         if (@($info.Streams).Count) { $flags += 'AdsNonStandard' }
         if (@($info.Streams | Where-Object { $_.IsPE }).Count) { $flags += 'AdsExecutable' }
@@ -310,8 +309,10 @@ function Get-B3nAccountChanges {
             $subject = "$($x.Data['SubjectDomainName'])\$($x.Data['SubjectUserName'])".Trim('\')
             $user = Get-B3nFirst $subject (Resolve-B3nSid $x.UserSid)
             $cleared = Get-B3nFirst $x.Data['Channel'] $spec.Log
+            # Nur sicherheitsrelevante Protokolle zaehlen als Anti-Forensik; geloeschte Anwendungsprotokolle (z. B. DATEV-RZ) nicht.
+            $flag = if ($cleared -match '(?i)^(Security|System|Windows PowerShell|Microsoft-Windows-PowerShell/Operational|Microsoft-Windows-Sysmon/Operational|Microsoft-Windows-Windows Defender/Operational)$') { 'LogCleared' } else { 'LogClearedApp' }
             New-B3nArtifact -Check "Event$($spec.Id)" -Category System -Title "Ereignisprotokoll geloescht: $cleared" -Name $cleared `
-                -Time $x.TimeUtc -TimeKind 'Protokoll geloescht' -User $user -Location "$($spec.Log)/$($spec.Id)" -Flags 'LogCleared'
+                -Time $x.TimeUtc -TimeKind 'Protokoll geloescht' -User $user -Location "$($spec.Log)/$($spec.Id)" -Flags $flag
         }
     }
 }

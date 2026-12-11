@@ -318,7 +318,7 @@ try {
         HiddenAttrib = 'attrib +h +s a.exe'; CredDump = 'rundll32 ' + 'comsvcs.dll, Mini' + 'Dump 624 l.dmp full'; LogClear = 'wevtutil cl Security'
         FirewallOff = 'netsh advfirewall set allprofiles state off'; ServiceCreate = 'sc.exe create x binPath= C:\a.exe'; WmiProcess = 'wmic process call create calc.exe'
         WmiSubscription = 'CommandLine' + 'EventConsumer'; Tunnel = 'ngrok tcp 3389'; ShellcodeApi = 'Add-Type -TypeDefinition $s; [DllImport("k32")] Virtual' + 'Alloc'
-        PsDowngradeCmd = 'powershell.exe -version 2 -c x'; ClickFixLure = 'powershell -c "x" # I am not a robot - reCAPTCHA Verification ID: 4821'
+        DefenderExclusionLoader = 'Add-Mp' + 'Preference -ExclusionProcess pythonw.exe'; PsDowngradeCmd = 'powershell.exe -version 2 -c x'; ClickFixLure = 'powershell -c "x" # I am not a robot - reCAPTCHA Verification ID: 4821'
     }
     Assert-B3n 'Muster: jede ID hat ein Positivbeispiel und trifft es' {
         $missing = @($script:B3nSuspiciousPatterns | Where-Object { -not $patternSamples.ContainsKey($_.Id) -or $patternSamples[$_.Id] -notmatch $_.Regex } | ForEach-Object { $_.Id })
@@ -412,6 +412,37 @@ try {
     Assert-B3n 'Autostart einer unsignierten Datei im Profil bleibt Verdaechtig' { $by2['Run-Eintrag: tool'].Severity -eq 'Verdaechtig' }
     Assert-B3n 'Identische Funde werden zusammengefasst (3 PowerShell-Starts => 1, Bypass/Hidden nur schwach)' {
         $f = $by2['PowerShell-Start']; @($an2.Findings).Count -eq 3 -and $f.Occurrences -eq 3 -and @($f.ExtraTimes).Count -eq 2 -and $f.Severity -eq 'Info'
+    }
+
+    # KT14WKS03: Aufgabe startet mitgebrachte pythonw.exe-Kopie mit .py aus AppData; Defender-Ausnahme fuer pythonw per Befehl.
+    $kt = 'C:\Users\x\AppData\Local'
+    $fiPy = [pscustomobject]@{ Path = "$kt\PyCore\pythonw.exe"; Exists = $true; Size = 1; Sha256 = ('D' * 64); Sha1 = $null; IsPE = $true; SigStatus = 'Valid'
+        Signer = 'CN=Python Software Foundation'; SignerOrg = 'Python Software Foundation'; ZoneId = $null; HostUrl = $null; Streams = @(); Hidden = $false; Error = $null }
+    $fiWp = [pscustomobject]@{ Path = "$kt\Microsoft\Windows\StateCache\wp.py"; Exists = $true; Size = 1; Sha256 = ('E' * 64); Sha1 = $null; IsPE = $false; SigStatus = 'NotSigned'
+        Signer = $null; SignerOrg = $null; ZoneId = $null; HostUrl = $null; Streams = @(); Hidden = $false; Error = $null }
+    $coll3 = [pscustomobject]@{ Meta = $coll.Meta; Target = $coll2.Target; Environment = $null; Users = @($me); Coverage = @(); Log = @(); Artifacts = @(
+            (New-B3nArtifact -Check 'ScheduledTask' -Category Persistence -Title 'Geplante Aufgabe: \StateCache' -Name '\StateCache' -Path $fiPy.Path `
+                -CommandLine "$($fiPy.Path) $($fiWp.Path)" -FileInfo $fiPy -ArgFiles @($fiWp))
+            (New-B3nArtifact -Check 'RunKey' -Category Persistence -Title 'Run-Eintrag: echtes Python' -Name 'py' -Path "$kt\Programs\Python\Python312\pythonw.exe" `
+                -CommandLine "$kt\Programs\Python\Python312\pythonw.exe")
+            (New-B3nArtifact -Check 'PSHistory' -Category Execution -Title 'PowerShell-History: Defender-Ausnahme' -Name 'ConsoleHost_history.txt' -Path $psExe `
+                -CommandLine ('Add-Mp' + 'Preference -ExclusionProcess pythonw.exe -Force'))
+        ) }
+    $an3 = Invoke-B3nAnalysis -Collection $coll3 -Allowlist $allow
+    $by3 = @{}; foreach ($f in $an3.Findings) { $by3[$f.Title] = $f }
+    Assert-B3n 'KT14WKS03: Aufgabe mit pythonw.exe-Kopie + .py aus AppData ist Kritisch, Urteil Neuaufsetzen (Kritischer Autostart)' {
+        $by3['Geplante Aufgabe: \StateCache'].Severity -eq 'Kritisch' -and $an3.Verdict.Recommendation.Level -eq 'Neuaufsetzen' -and
+        @($an3.Verdict.Recommendation.Reasons | Where-Object { $_ -like 'Kritischer Autostart*' }).Count -eq 1
+    }
+    Assert-B3n 'KT14WKS03: Defender-Ausnahme fuer pythonw.exe per Befehl ist Kritisch' { $by3['PowerShell-History: Defender-Ausnahme'].Severity -eq 'Kritisch' }
+    Assert-B3n 'Echte Python-Installation ist keine Interpreter-Kopie; Recent\X.pdf.lnk ist keine Doppelendung' {
+        @($by3['Run-Eintrag: echtes Python'].Reasons | Where-Object { $_.Text -like 'Interpreter-Kopie*' }).Count -eq 0 -and
+        'C:\Users\x\AppData\Roaming\Microsoft\Windows\Recent\Rechnung.pdf.lnk' -match $script:B3nDoubleExtBenignPath
+    }
+    Assert-B3n 'Unsigniertes .bat gilt als NotSigned (nicht UnknownError)' {
+        $bat = Join-Path $env:TEMP "b3n_sig_$PID.bat"
+        '@echo off' | Set-Content -LiteralPath $bat -Encoding ASCII
+        try { (Get-B3nFileInfo $bat).SigStatus -eq 'NotSigned' } finally { Remove-Item -LiteralPath $bat -Force }
     }
 
     # ===================================================================================== Bericht

@@ -3,6 +3,7 @@
 Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Erledigt (2026-12)
+- [x] Lehren aus KT14WKS03 (übersehene Python-Loader-Infektion): `UnknownError` ohne Zertifikat gilt als nicht signiert (.bat/.py), `.py`/`.pyw` sind Skripte, Interpreter mit Profil-Skript im Autostart ist ein starkes Merkmal, mitgebrachte Interpreter-Kopie im Profil (+35), neues Muster `DefenderExclusionLoader`, kritischer Autostart führt zu „Neuaufsetzen“, `Recent\*.lnk` ist keine Doppelendung, gelöschte Anwendungsprotokolle nur noch `LogClearedApp` (20, keine Kompromittierung), doppelt vergebenes Sideload-Flag entfernt. Regressionstests im Selftest.
 - [x] Erkennungsmuster aus `lib/Common.ps1` nach `config/patterns.json` verschoben. Die Signatur-Strings im Skriptcode haben AMSI-basierte Scanner (z. B. Trend Micro „Fileless AMSI“) dazu gebracht, das Tool selbst zu blockieren.
 - [x] Neue Befehlsmuster: Credential-Dumping (LSASS/SAM), Löschen von Ereignisprotokollen, deaktivierte Firewall, `sc create/config binPath`, Prozessstart über WMI, WMI-Ereignisabonnements, Tunnel (ngrok/cloudflared/`ssh -R`), Speicher-Injektion über die Win32-API, PowerShell-2.0-Downgrade.
 - [x] `.gitignore` für `Reports/` angelegt. Berichte enthalten Hostdaten und gehören nicht ins Repo.

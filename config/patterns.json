@@ -102,6 +102,12 @@
     "Regex": "(?i)(?:add|set)-mppreference|disablerealtimemonitoring|exclusionpath"
   },
   {
+    "Id": "DefenderExclusionLoader",
+    "Points": 50,
+    "Label": "Defender-Ausnahme fuer Interpreter oder Profilpfad per Befehl",
+    "Regex": "(?i)add-mppreference[^\\r\\n]*-exclusion(?:process|path)[^\\r\\n]*(?:pythonw?|node|wscript|cscript|appdata|\\\\temp\\\\)"
+  },
+  {
     "Id": "RecoveryDelete",
     "Points": 50,
     "Label": "Loeschen von Schattenkopien/Backups (Ransomware-typisch)",

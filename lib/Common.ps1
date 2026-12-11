@@ -588,6 +588,8 @@ function Get-B3nFileInfo {
             if ($fi.Length -le $script:B3nCfg.MaxHashBytes) {
                 $sig = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
                 $info.SigStatus = [string]$sig.Status
+                # Get-AuthenticodeSignature kennt .bat/.cmd/.py nicht (UnknownError); ohne Zertifikat heisst das: nicht signiert.
+                if ($info.SigStatus -eq 'UnknownError' -and -not $sig.SignerCertificate) { $info.SigStatus = 'NotSigned' }
                 if ($sig.SignerCertificate) { $info.Signer = $sig.SignerCertificate.Subject; $info.SignerOrg = Get-B3nCertOrg $sig.SignerCertificate.Subject }
             }
             else { $info.SigStatus = 'NotChecked' }

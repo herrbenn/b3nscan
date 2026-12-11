@@ -94,6 +94,7 @@ $script:B3nFlagRules = @{
     AdminGroupAdd                 = @(50, 'Konto zu einer Administratorgruppe hinzugefuegt')
     GroupAdd                      = @(10, 'Konto zu einer Gruppe hinzugefuegt')
     LogCleared                    = @(60, 'Ereignisprotokoll wurde geloescht (Anti-Forensik)')
+    LogClearedApp                 = @(20, 'Anwendungsprotokoll wurde geloescht')
     HostsPathRedirected           = @(50, 'Pfad der hosts-Datei umgeleitet')
     HostsEntry                    = @(10, 'Eintrag in der hosts-Datei')
     HostsSecurityDomain           = @(50, 'hosts-Datei blockiert/leitet Sicherheits- oder Update-Domain um')
@@ -145,7 +146,7 @@ $script:B3nCompromiseFlags = @(
     'DefenderDisabledByPolicy', 'DefenderRtpOffEvent', 'DefenderExclusionAddedEvent', 'TamperBlockedEvent', 'WmiCommandLineConsumer', 'WmiScriptConsumer',
     'ComHijackShadowsHKLM', 'SilentProcessExitMonitor', 'WinlogonShellModified', 'WinlogonUserinitModified', 'OfficeTestKey', 'HostsSecurityDomain',
     'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal')
-$script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct')
+$script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct', '.py', '.pyw')
 
 # ------------------------------------------------------------------------------------------- Allowlist
 
@@ -309,12 +310,18 @@ function Measure-B3nArtifact {
         if (@($argInfos | Where-Object { (Get-B3nPathClass $_.Path) -in 'UserWritable', 'Network', 'Other' }).Count) {
             # Interpreter (powershell -File, node, python ...) mit Skript im Profil sind Alltag; Proxy-Lader (rundll32, regsvr32, mshta ...) nicht.
             $isProxy = $script:B3nProxyLoaders -contains (Get-B3nLeafName $a.Path).ToLowerInvariant()
-            $reasons.Add((New-B3nReason 25 $(if ($isProxy) { 'Proxy-Lader (rundll32/regsvr32/mshta ...) laedt Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' } else { 'Interpreter startet Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' }) -Kind $(if ($isProxy) { 'Indicator' } else { 'Context' })))
+            $reasons.Add((New-B3nReason 25 $(if ($isProxy) { 'Proxy-Lader (rundll32/regsvr32/mshta ...) laedt Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' } else { 'Interpreter startet Datei aus benutzerbeschreibbarem/ungewoehnlichem Pfad' }) -Kind $(if ($isProxy -or $cat -eq 'Persistence') { 'Indicator' } else { 'Context' })))
         }
         if (@($argInfos | Where-Object { $_.Exists -and $_.SigStatus -eq 'NotSigned' -and ($_.IsPE -or $script:B3nScriptExtensions -contains [IO.Path]::GetExtension([string]$_.Path).ToLowerInvariant()) }).Count) {
             $reasons.Add((New-B3nReason 15 'Vom Systemwerkzeug geladene Datei ist nicht signiert'))
         }
         if (@($a.Urls).Count -and [string]$a.CommandLine -match '(?i)(https?|ftp)://') { $reasons.Add((New-B3nReason 25 'Systemwerkzeug mit URL in der Befehlszeile')) }
+    }
+    # Echte Python-/Node-Installationen liegen unter Programs\Python, WindowsApps, conda/venv/scoop; ein Interpreter direkt in AppData\<Ordner>\ ist eine mitgebrachte Kopie.
+    if ($a.Path -and $cat -ne 'Detection' -and (Get-B3nLeafName $a.Path) -match '(?i)^(python|pythonw|node|autoit3|autohotkey)\.exe$' -and
+        (Get-B3nPathClass $a.Path) -eq 'UserWritable' -and
+        $a.Path -notmatch '(?i)\\Programs\\Python\\|\\WindowsApps\\|\\(ana|mini)conda\d?\\|\\\.?venv\\|\\scoop\\apps\\|\\nodejs\\') {
+        $reasons.Add((New-B3nReason 35 'Interpreter-Kopie in unueblichem Profilordner (typisch fuer Python-/Node-Loader)' -Kind Indicator))
     }
 
     if ($cat -ne 'Detection') {
@@ -509,6 +516,8 @@ function Get-B3nVerdict {
     $compromise = @($Findings | Where-Object { $_.Severity -eq 'Kritisch' -and @(@($_.Flags) | Where-Object { $script:B3nCompromiseFlags -contains $_ }).Count })
     if ($compromise.Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Kritische Manipulationen gefunden: ' + (($compromise | Select-Object -First 5 | ForEach-Object { $_.Title }) -join '; ')) }
     if ($best -eq 3 -and @($linked | Where-Object { $_.Category -eq 'Persistence' -and $_.Severity -ne 'Info' }).Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Die Datei wurde ausgefuehrt und ist als Autostart verankert.') }
+    $critPersist = @($Findings | Where-Object { $_.Category -eq 'Persistence' -and $_.Severity -eq 'Kritisch' })
+    if ($critPersist.Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Kritischer Autostart gefunden: ' + (($critPersist | Select-Object -First 3 | ForEach-Object { $_.Title }) -join '; ')) }
     if (@($tf | Where-Object { $_.Check -eq 'Process' }).Count) { $level = 'Neuaufsetzen'; $recReasons.Add('Ein Prozess der gemeldeten Datei laeuft noch - Rechner sofort vom Netz isolieren.') }
     $critCount = @($Findings | Where-Object { $_.Severity -eq 'Kritisch' }).Count
     if (-not $level -and $critCount -ge 3 -and $best -ge 2) { $level = 'Neuaufsetzen'; $recReasons.Add("$critCount kritische Befunde zusammen mit Ausfuehrungshinweisen.") }
