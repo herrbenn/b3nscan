@@ -39,6 +39,8 @@ Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertieft
    | `$AllowlistFile` | Allowlist | `.\config\allowlist.json` |
    | `$VirusTotalApiKey` | VT-Key, **nur Hash-Abfrage, kein Upload** (leer = aus) | `''` |
    | `$AllowVssCopy` | gesperrte Dateien über Schattenkopie lesen | `$true` |
+   | `$SaveCollection` | Rohsammlung als `.clixml` neben dem Bericht speichern | `$true` |
+   | `$FromCollection` | gespeicherte `.clixml` neu analysieren, ohne zu sammeln (keine Adminrechte, kein YARA, keine Bereinigung) | `''` |
    | `$MaxHashSizeMB`, `$FileSweepMaxFiles`, `$FileSweepMaxEntries`, `$MaxEventsPerQuery` | Laufzeitgrenzen | 200 / 3000 / 1,5 Mio / 20000 |
    | `$RemediationMode` | Bereinigung anbieten | `$false` |
    | `$RemediationMinSeverity` | ab welcher Stufe anbieten | `'Kritisch'` |

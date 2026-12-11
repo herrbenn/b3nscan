@@ -18,6 +18,7 @@ function Read-B3nEventSet {
 # ------------------------------------------------------------------------------------------- Dateisystem-Sweep
 
 $script:B3nPeExtensions = @('.exe', '.dll', '.sys', '.scr', '.com', '.ocx', '.cpl', '.drv', '.efi', '.mui', '.node', '.pyd', '.ax', '.acm', '.winmd', '.tlb', '.ime', '.tsp', '.olb', '.fon', '.mun', '.xll', '.wll', '.flt', '.msstyles', '.api', '.bpl', '.plugin', '.vst3')
+$script:B3nSweepScriptExtensions = @('.py', '.pyw', '.bat', '.cmd', '.ps1', '.vbs', '.hta')
 # shortcut: Entwickler-Abhaengigkeiten (node_modules, site-packages ...) werden nicht durchsucht - Supply-Chain-Malware ist nicht Ziel dieser Triage.
 $script:B3nSweepSkipDirs = @('cache', 'code cache', 'gpucache', 'cache_data', 'cachestorage', 'scriptcache', 'grshadercache', 'shadercache', 'dawncache', 'dawngraphitecache', 'dawnwebgpucache', 'definition updates', 'winsxs',
     'node_modules', '.git', '__pycache__', 'site-packages')
@@ -108,6 +109,8 @@ function Get-B3nFileSweep {
                         if (@(Get-B3nStreams -Path $e.FullName -Info $null).Count) { $reasons += 'Alternate Data Stream' }
                     }
                     elseif ($script:B3nPeExtensions -contains $e.Extension.ToLowerInvariant()) { $reasons += 'Programmdatei im Zeitfenster' }
+                    # Skript-Loader verstecken sich gern in AppData\Local\Microsoft\Windows\... (KT14WKS03: wp.py). .js bewusst nicht: VS Code/Teams erzeugen davon tausende.
+                    elseif ($script:B3nSweepScriptExtensions -contains $e.Extension.ToLowerInvariant() -and $e.FullName -match '(?i)^[a-z]:\\Users\\') { $reasons += 'Skript im Zeitfenster im Benutzerprofil' }
                 }
                 if (-not $reasons.Count) { if ($inWin) { $noise++ }; continue }
                 if ($candidates.Count -ge $maxFiles -and -not ($nameHit -or $sizeHit)) { $overflow++; continue }

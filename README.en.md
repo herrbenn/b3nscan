@@ -61,6 +61,8 @@ The installer checks every download against its SHA256 and stops if they differ.
    | `$VirusTotalApiKey` | VirusTotal key, **hash lookups only, no uploads** (empty = off) | `''` |
    | `$YaraExe` | Path to `yara64.exe` (empty = `tools\yara64.exe`) | `''` |
    | `$AllowVssCopy` | Read locked files through a shadow copy | `$true` |
+   | `$SaveCollection` | Save the raw collection as `.clixml` next to the report | `$true` |
+   | `$FromCollection` | Re-analyze a saved `.clixml` without collecting (no admin rights, no YARA, no remediation) | `''` |
    | `$MaxHashSizeMB`, `$FileSweepMaxFiles`, `$FileSweepMaxEntries`, `$MaxEventsPerQuery` | Runtime limits | 200 / 3000 / 1.5 M / 20000 |
    | `$RemediationMode` | Offer cleanup actions | `$false` |
    | `$RemediationMinSeverity` | Minimum severity for cleanup offers (`'Kritisch'` = critical, `'Verdaechtig'` = suspicious) | `'Kritisch'` |

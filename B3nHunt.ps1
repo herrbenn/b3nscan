@@ -34,6 +34,10 @@ $TargetUser = ''                  # optional: betroffener Benutzer (z. B. 'max' 
 $OutputDirectory = Join-Path $PSScriptRoot 'Reports'
 $ExportCsvTimeline = $true
 $AllowlistFile = Join-Path $PSScriptRoot 'config\allowlist.json'
+# Rohsammlung als .clixml neben dem Bericht speichern (fuer spaetere Neuanalyse mit geaenderten Regeln; enthaelt Hostdaten wie der Bericht).
+$SaveCollection = $true
+# Offline-Neuanalyse: Pfad zu einer gespeicherten *.clixml. Dann wird NICHTS gesammelt, kein YARA, keine Bereinigung; Adminrechte nicht noetig.
+$FromCollection = ''
 
 # VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = keine Abfrage.
 $VirusTotalApiKey = ''
@@ -74,9 +78,12 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     Stop-B3nWithError '64-Bit-PowerShell erforderlich (nicht "Windows PowerShell (x86)"), sonst liefert die WOW64-Umleitung falsche Ergebnisse.'
 }
 
-$isRemote = [bool]$ComputerName -and $ComputerName -notin @('.', 'localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)
+$FromCollection = ([string]$FromCollection).Trim().Trim('"')
+if ($FromCollection -and -not (Test-Path -LiteralPath $FromCollection -PathType Leaf)) { Stop-B3nWithError "FromCollection nicht gefunden: '$FromCollection'" }
+if ($FromCollection -and $RemediationMode) { Stop-B3nWithError 'Bereinigung ist bei einer Offline-Neuanalyse (FromCollection) nicht moeglich.' }
+$isRemote = -not $FromCollection -and [bool]$ComputerName -and $ComputerName -notin @('.', 'localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)
 if ($isRemote -and $ComputerName -notmatch '^[A-Za-z0-9]([A-Za-z0-9\-\.]{0,252}[A-Za-z0-9])?$') { Stop-B3nWithError "Ungueltiger Rechnername: '$ComputerName'" }
-if (-not $isRemote) {
+if (-not $isRemote -and -not $FromCollection) {
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         Stop-B3nWithError 'Administratorrechte erforderlich. PowerShell per Rechtsklick "Als Administrator ausfuehren" starten.'
@@ -137,7 +144,12 @@ foreach ($name in $collectorLibs + @('Analyze', 'Report', 'Remediate')) {
 
 $session = $null
 try {
-    if ($isRemote) {
+    if ($FromCollection) {
+        Write-Host "Offline-Neuanalyse von $FromCollection ..." -ForegroundColor Cyan
+        $script:B3nCfg = $config
+        $collection = [System.Management.Automation.PSSerializer]::Deserialize([IO.File]::ReadAllText($FromCollection, [Text.Encoding]::UTF8))
+    }
+    elseif ($isRemote) {
         Write-Host "Verbinde per WinRM mit $ComputerName ..." -ForegroundColor Cyan
         $opt = New-PSSessionOption -MaximumReceivedObjectSize 1GB -MaximumReceivedDataSizePerCommand 2GB
         $sp = @{ ComputerName = $ComputerName; SessionOption = $opt }
@@ -165,7 +177,7 @@ $result = Invoke-B3nCollection -Config $cfg
     $vt = $null
     if ($VirusTotalApiKey) { $vt = @{ ApiKey = $VirusTotalApiKey; Max = [int]$VirusTotalMaxLookups; Public = [bool]$VirusTotalPublicApi } }
     $yara = $null
-    if (-not $isRemote) {
+    if (-not $isRemote -and -not $FromCollection) {
         $yExe = Get-B3nFirst $YaraExe (Join-Path $PSScriptRoot 'tools\yara64.exe' | Where-Object { Test-Path -LiteralPath $_ })
         $yRules = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'config\yara') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.yar', '.yara' } | ForEach-Object { $_.FullName })
         if ($yExe -and $yRules.Count) { $yara = @{ Exe = $yExe; Rules = $yRules } }
@@ -173,6 +185,11 @@ $result = Invoke-B3nCollection -Config $cfg
     }
     $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt -Yara $yara
     $paths = Export-B3nReport -Collection $collection -Analysis $analysis -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline
+    $clixml = $null
+    if ($SaveCollection -and -not $FromCollection) {
+        $clixml = [IO.Path]::ChangeExtension($paths.Json, '.clixml')
+        [IO.File]::WriteAllText($clixml, [System.Management.Automation.PSSerializer]::Serialize($collection, 20), [Text.Encoding]::UTF8)
+    }
 
     $v = $analysis.Verdict
     $execColor = if ($v.ExecutedLevel -eq 'Strong') { 'Red' } elseif ($v.ExecutedLevel -eq 'Medium') { 'Yellow' } else { 'Gray' }
@@ -191,6 +208,7 @@ $result = Invoke-B3nCollection -Config $cfg
     Write-Host "Bericht (HTML) : $($paths.Html)"
     Write-Host "Rohdaten (JSON): $($paths.Json)"
     if ($paths.Csv) { Write-Host "Timeline (CSV) : $($paths.Csv)" }
+    if ($clixml) { Write-Host "Sammlung       : $clixml (Neuanalyse: `$FromCollection)" }
     Write-Host '=========================================================================='
 
     if ($RemediationMode) {
