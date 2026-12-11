@@ -34,6 +34,21 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
   - Einschätzung: braucht `OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` auf fremde Prozesse. Genau dieses Muster werten EDRs als Credential-Theft-/Injection-Vorstufe (ASR-Regeln, Trend „Fileless“) – hohes Risiko, dass B3nHunt selbst blockiert wird. Empfehlung: nicht einbauen, bei Verdacht pe-sieve/hollows_hunter separat einsetzen.
 
+## Berichtsqualität (Ideen, nach Nutzen sortiert)
+1. [ ] **Infektionskette statt Fundliste:** Funde zu einem Angriffsablauf verknüpfen (Auslöser → Download → Loader → Autostart → Defender-Ausnahme), mit Pfeilen und Zeitstempeln. KT14WKS03 bestand aus vier einzelnen Funden, die erst zusammen die Geschichte ergaben. Technisch: Verknüpfung über gemeinsame Pfade/Hashes/Argumentdateien, die `Analyze.ps1` schon kennt.
+2. [ ] **Management-Zusammenfassung oben:** drei Sätze Klartext („Rechner ist sehr wahrscheinlich kompromittiert, weil …“), danach die „Top 5 Funde“ und die nächsten Schritte als Checkliste (isolieren, Passwörter, Beweise sichern). Der Technikteil bleibt darunter.
+3. [ ] **MITRE-ATT&CK-Zuordnung:** jedem Befehlsmuster/Flag eine Technik-ID geben (z. B. `T1053.005` Geplante Aufgabe, `T1562.001` Defender deaktivieren). Im Bericht als Badge am Fund und als Übersicht „abgedeckte Taktiken“. Hilft bei Meldungen an Versicherung, Kunden oder Behörden.
+4. [ ] **IOC-Export:** alle Hashes, Pfade, Domains/IPs, Aufgaben-/Run-Key-Namen der kritischen Funde als `iocs.csv` und im Format von `config/ioc-hashes.txt`. Damit lassen sich weitere Rechner im Netz gezielt prüfen.
+5. [ ] **Filter und Suche im HTML:** Schweregrad-Schalter, Volltextsuche, Kategorien einklappen, Funde nach Benutzer filtern. Der Bericht wird bei 1000+ Funden sonst unhandlich. Muss mit der CSP-Hash-Prüfung des eingebetteten Skripts vereinbar bleiben.
+6. [ ] **Interaktive Timeline:** grafische Zeitachse mit Alarm-Marker und Zeitfenster, Funde als Punkte nach Kategorie. Reines SVG, kein Nachladen von Fremdcode.
+7. [ ] **Vergleich zweier Läufe:** `-Compare alt.json neu.json` zeigt neue, verschwundene und veränderte Funde. Nützlich nach Bereinigung („ist es wirklich weg?“) und für Wiederholungsprüfungen. Baut auf `$FromCollection` auf.
+8. [ ] **Konfidenz je Fund und Urteil:** neben dem Score angeben, wie sicher die Aussage ist (Beleg direkt/indirekt, Datei noch vorhanden, Zeitstempel verlässlich). Die „Abdeckung und Grenzen“ werden so im Urteil sichtbar statt nur am Ende.
+9. [ ] **Erklärungstexte pro Fundtyp:** ein bis zwei Sätze „Was ist das, warum ist es gefährlich, was tun?“, aufklappbar. Für Leser ohne DFIR-Hintergrund.
+10. [ ] **Allowlist-Vorschläge:** unter Info-Funden einen Button/Textblock „Als bekannt-gut übernehmen“, der den fertigen `allowlist.json`-Eintrag erzeugt. Senkt Rauschen bei Wiederholungsläufen.
+11. [ ] **Druck-/PDF-Fassung:** eigene Print-CSS (Funde aufgeklappt, Umbrüche), damit der Bericht als PDF an Dritte geht. Dazu Kopf mit Rechner, Zeitpunkt, Version und SHA256 des JSON als Integritätsnachweis.
+12. [ ] **Kettenbeweis (Chain of Custody):** Hash des Berichts, der Rohsammlung (`.clixml`) und der Tool-Version in einer `MANIFEST.txt`; optional Signatur. Wichtig, falls der Bericht später rechtlich verwendet wird.
+13. [ ] **Berichtsqualität testen:** Selftest-Prüfung, dass jeder Fund eine Begründung, einen Titel, eine Technik-ID und eine Empfehlung hat (verhindert leere oder unverständliche Karten bei neuen Mustern).
+
 ## Qualität
 - [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
 
