@@ -26,7 +26,7 @@
       Remediation  Hinweis fuer den Remediation-Modus (Typ + Parameter) oder $null
 #>
 
-$script:B3nVersion = '1.0.0'
+$script:B3nVersion = '1.0.1'
 
 # Erweiterungen, die als ausfuehrbar oder als typischer Malware-Traeger gelten.
 $script:B3nInterestingExtensions = @(
