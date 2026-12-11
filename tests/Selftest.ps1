@@ -445,6 +445,34 @@ try {
         try { (Get-B3nFileInfo $bat).SigStatus -eq 'NotSigned' } finally { Remove-Item -LiteralPath $bat -Force }
     }
 
+    # Angriffsablauf, Kurzfazit, IOC (am KT14WKS03-Nachbau: $by3/$an3)
+    Assert-B3n 'Angriffsablauf: Aufgabe und Defender-Ausnahme verknuepft (Gruppe A), Stufen geordnet' {
+        $task = $by3['Geplante Aufgabe: \StateCache']; $def = $by3['PowerShell-History: Defender-Ausnahme']
+        $steps = @($an3.Chain.Steps); $ids = @($steps | ForEach-Object { $_.Id }); $st = @{}; foreach ($x in $steps) { $st[$x.Id] = $x }
+        $st[$task.Id].Stage -eq 'Persistenz' -and $st[$def.Id].Stage -eq 'Abwehr geschwaecht' -and $st[$task.Id].Group -eq 'A' -and $st[$def.Id].Group -eq 'A' -and
+        [array]::IndexOf($ids, $task.Id) -lt [array]::IndexOf($ids, $def.Id) -and @($an3.Chain.Groups).Count -eq 1
+    }
+    Assert-B3n 'Kurzfazit: Urteil in Klartext, wichtigste Funde, naechste Schritte' {
+        $s = $an3.Summary
+        $s.Level -eq 'Neuaufsetzen' -and $s.Headline -like '*kompromittiert*' -and @($s.TopFindings).Count -ge 2 -and @($s.NextSteps).Count -ge 4 -and @($s.NextSteps | Where-Object { $_ -like '*Netz*' }).Count -ge 1
+    }
+    Assert-B3n 'IOC: unsignierte Skriptdatei mit Hash/Pfad/Persistenz-Name; Hash der gueltig signierten pythonw.exe fehlt' {
+        $i = @($an3.Iocs)
+        @($i | Where-Object { $_.Typ -eq 'SHA256' -and $_.Wert -eq ('E' * 64) }).Count -eq 1 -and @($i | Where-Object { $_.Wert -eq ('D' * 64) }).Count -eq 0 -and
+        @($i | Where-Object { $_.Typ -eq 'Pfad' -and $_.Wert -like '*wp.py' }).Count -eq 1 -and @($i | Where-Object { $_.Typ -eq 'Persistenz-Name' -and $_.Wert -eq '\StateCache' }).Count -eq 1
+    }
+    Assert-B3n 'Bericht: IOC-CSV + Hash-Datei (von Import-B3nIocHashes lesbar), HTML mit Kurzfazit und Angriffsablauf' {
+        $p3 = Export-B3nReport -Collection $coll3 -Analysis $an3 -OutputDirectory (Join-Path $tmp 'report3')
+        $h3 = [IO.File]::ReadAllText($p3.Html)
+        (Test-Path -LiteralPath $p3.Ioc) -and (Test-Path -LiteralPath $p3.IocHashes) -and (Import-B3nIocHashes $p3.IocHashes).ContainsKey(('E' * 64)) -and
+        $h3 -match 'Auf einen Blick' -and $h3 -match 'Angriffsablauf' -and $h3 -match 'class="badge grp"' -and
+        @(Import-Csv -LiteralPath $p3.Ioc -Delimiter ';').Count -eq @($an3.Iocs).Count
+    }
+    Assert-B3n 'Angriffsablauf/IOC ohne kritische Funde: leer, Bericht trotzdem vollstaendig' {
+        $emptyChain = Get-B3nAttackChain -Findings @()
+        $emptyChain.Steps.Count -eq 0 -and @(Get-B3nIocs -Findings @()).Count -eq 0
+    }
+
     # ===================================================================================== Bericht
     $paths = Export-B3nReport -Collection $coll -Analysis $an -OutputDirectory (Join-Path $tmp 'report') -Csv
     $html = [IO.File]::ReadAllText($paths.Html)

@@ -205,9 +205,12 @@ $result = Invoke-B3nCollection -Config $cfg
     Write-Host "2. Persistenz  : $(@($v.LinkedFindings).Count) Fund(e) mit Bezug zur Datei, $(@($v.OtherPersistence).Count) weitere auffaellige Persistenz"
     Write-Host "Befunde        : Kritisch $($analysis.Counts.Kritisch) | Verdaechtig $($analysis.Counts.Verdaechtig) | Info $($analysis.Counts.Info) (+ $($analysis.Counts.Inventar) unauffaellige Inventareintraege, nur im JSON)"
     Write-Host "Empfehlung     : $($v.Recommendation.Level)" -ForegroundColor $recColor
+    Write-Host "Kurzfazit      : $($analysis.Summary.Headline)" -ForegroundColor $recColor
     Write-Host "Bericht (HTML) : $($paths.Html)"
     Write-Host "Rohdaten (JSON): $($paths.Json)"
     if ($paths.Csv) { Write-Host "Timeline (CSV) : $($paths.Csv)" }
+    if ($paths.Ioc) { Write-Host "IOC (CSV)      : $($paths.Ioc)" }
+    if ($paths.IocHashes) { Write-Host "IOC-Hashes     : $($paths.IocHashes)" }
     if ($clixml) { Write-Host "Sammlung       : $clixml (Neuanalyse: `$FromCollection)" }
     Write-Host '=========================================================================='
 

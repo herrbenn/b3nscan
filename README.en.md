@@ -7,7 +7,7 @@ DFIR triage for Windows after an antivirus alert. For **one reported file** (pat
 1. **Was it executed?** When, by whom and how (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell logs, LNK/JumpLists, Amcache/Shimcache …)?
 2. **Did it leave persistence or other traces?** (Run keys, scheduled tasks including hidden ones, services, WMI, COM, IFEO/Winlogon, Office, browser extensions, Defender exclusions, accounts, hosts/proxy …)
 
-The result is an HTML report with a verdict and a recommendation (clean up / deeper analysis / reinstall). Each finding gets a score with reasons, and the report also contains a timeline and a list of the areas that could not be checked. A full JSON export and an optional CSV timeline are written alongside it.
+The result is an HTML report with a verdict and a recommendation (clean up / deeper analysis / reinstall). Each finding gets a score with reasons, and the report also contains a timeline and a list of the areas that could not be checked. The report opens with an at-a-glance summary (verdict in plain language, top findings, next steps), followed by an attack flow that groups critical findings by stage (origin, files, execution, persistence, defense weakened) and links those sharing files. A full JSON export, an optional CSV timeline and IOC files (`*_iocs.csv`, `*_ioc-hashes.txt` in the format of `config\ioc-hashes.txt`, for hunting on other machines) are written alongside it.
 
 **By default, nothing on the system is changed.** Design, checklist, scoring and limits are described in [docs/KONZEPT.md](docs/KONZEPT.md) (German).
 

@@ -651,6 +651,172 @@ function Invoke-B3nYaraScan {
     finally { Remove-Item -LiteralPath $list, "$list.yar" -Force -ErrorAction SilentlyContinue }
 }
 
+# ------------------------------------------------------------------------------------------- Angriffsablauf, Kurzfazit, IOC
+
+$script:B3nChainStages = @('Herkunft', 'Dateien', 'Ausfuehrung', 'Persistenz', 'Abwehr geschwaecht', 'Weitere Manipulation')
+$script:B3nDefenseFlags = @('DefenderRtpOff', 'DefenderRtpOffEvent', 'DefenderExclusionAddedEvent', 'DefenderExclusionCoversTarget', 'DefenderDisabledByPolicy', 'DefenderFeatureDisabled',
+    'DefenderFeatureOffEvent', 'TamperBlockedEvent', 'TamperProtectionOff', 'LogCleared', 'UacDisabled', 'FirewallProfileOff')
+
+function Get-B3nChainStage {
+    param($F)
+    $why = (@($F.Reasons | Where-Object { $_ -and $_.Points -gt 0 } | ForEach-Object { $_.Text }) -join ' ')
+    if (@(@($F.Flags) | Where-Object { $script:B3nDefenseFlags -contains $_ }).Count -or $why -match '(?i)Defender-(Ausnahme|Konfiguration)|AMSI-Umgehung|Anti-Forensik|Schattenkopien') { return 'Abwehr geschwaecht' }
+    if ([string]$F.Check -in 'BrowserDownload', 'RunMRU', 'MsiInstaller') { return 'Herkunft' }
+    switch ([string]$F.Category) { 'Persistence' { 'Persistenz' } 'Execution' { 'Ausfuehrung' } 'FileSystem' { 'Dateien' } default { 'Weitere Manipulation' } }
+}
+
+# Verknuepft kritische/verdaechtige Funde ueber gemeinsame Dateien, Hashes und Dateinamen aus Befehlszeilen (nur Pfade ausserhalb von Windows/Programme)
+# und ordnet sie nach Stufen. shortcut: Verknuepfung nur ueber Datei-/Namensgleichheit, keine Prozessbaeume - bei Bedarf um Eltern-/Kindprozess erweitern.
+function Get-B3nAttackChain {
+    param($Findings)
+    $cand = @($Findings | Where-Object { $_.Severity -in 'Kritisch', 'Verdaechtig' })
+    $n = $cand.Count
+    if (-not $n) { return [pscustomobject]@{ Steps = @(); Groups = @() } }
+    $parent = New-Object 'int[]' $n
+    for ($i = 0; $i -lt $n; $i++) { $parent[$i] = $i }
+    function Get-B3nRoot { param([int]$i) while ($parent[$i] -ne $i) { $i = $parent[$i] }; return $i }
+    function Join-B3nNodes { param([int]$a, [int]$b) $ra = Get-B3nRoot $a; $rb = Get-B3nRoot $b; if ($ra -ne $rb) { $parent[$ra] = $rb } }
+
+    $userCls = 'UserWritable', 'Network', 'Other'
+    $byKey = @{}; $byLeaf = @{}; $toks = @{}
+    for ($i = 0; $i -lt $n; $i++) {
+        $f = $cand[$i]
+        $keys = New-Object System.Collections.Generic.List[string]
+        $leafs = New-Object System.Collections.Generic.List[string]
+        $fis = @(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ -and $_.Path })
+        $ownPath = [string]$f.Path
+        if ($ownPath -and (Get-B3nPathClass $ownPath) -in $userCls) {
+            $keys.Add('p:' + $ownPath.Trim('"').ToLowerInvariant()); $leafs.Add((Get-B3nLeafName $ownPath).ToLowerInvariant())
+            if ($f.Sha256) { $keys.Add('h:' + ([string]$f.Sha256).ToUpperInvariant()) }
+        }
+        foreach ($fi in $fis) {
+            if ((Get-B3nPathClass ([string]$fi.Path)) -notin $userCls) { continue }
+            $keys.Add('p:' + ([string]$fi.Path).Trim('"').ToLowerInvariant()); $leafs.Add((Get-B3nLeafName ([string]$fi.Path)).ToLowerInvariant())
+            if ($fi.Sha256) { $keys.Add('h:' + ([string]$fi.Sha256).ToUpperInvariant()) }
+        }
+        foreach ($k in ($keys | Select-Object -Unique)) { if ($byKey.ContainsKey($k)) { Join-B3nNodes $i $byKey[$k] } else { $byKey[$k] = $i } }
+        foreach ($l in ($leafs | Select-Object -Unique)) { if (-not $byLeaf.ContainsKey($l)) { $byLeaf[$l] = New-Object System.Collections.Generic.List[int] }; $byLeaf[$l].Add($i) }
+        $toks[$i] = @([regex]::Matches([string]$f.CommandLine, '(?i)[\w.\-]+\.(?:exe|dll|ps1|py|pyw|bat|cmd|vbs|js|hta|scr)\b') | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique)
+    }
+    for ($i = 0; $i -lt $n; $i++) {
+        foreach ($t in $toks[$i]) { if ($byLeaf.ContainsKey($t)) { foreach ($j in $byLeaf[$t]) { if ($j -ne $i) { Join-B3nNodes $i $j } } } }
+    }
+
+    $comp = @{}
+    for ($i = 0; $i -lt $n; $i++) { $r = Get-B3nRoot $i; if (-not $comp.ContainsKey($r)) { $comp[$r] = New-Object System.Collections.Generic.List[int] }; $comp[$r].Add($i) }
+    # Verknuepfte Gruppen (mind. 2 Funde, davon einer kritisch) bekommen Buchstaben, staerkste zuerst.
+    $linked = @($comp.Values | Where-Object { $_.Count -ge 2 -and @($_ | Where-Object { $cand[$_].Severity -eq 'Kritisch' }).Count } |
+            Sort-Object @{ Expression = { ($_ | ForEach-Object { $cand[$_].Score } | Measure-Object -Maximum).Maximum }; Descending = $true })
+    $groupOf = @{}; $groups = New-Object System.Collections.Generic.List[object]; $letter = 65
+    foreach ($g in $linked) {
+        if ($letter -gt 90) { break }
+        $name = [string][char]$letter; $letter++
+        foreach ($i in $g) { $groupOf[$i] = $name }
+        $groups.Add([pscustomobject]@{ Group = $name; Ids = @($g | ForEach-Object { $cand[$_].Id } | Sort-Object) })
+    }
+
+    $steps = New-Object System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt $n; $i++) {
+        $f = $cand[$i]
+        if ($f.Severity -ne 'Kritisch' -and -not $f.TargetMatch -and -not $groupOf.ContainsKey($i)) { continue }
+        $top = @($f.Reasons | Where-Object { $_ -and $_.Points -gt 0 } | Sort-Object Points -Descending | Select-Object -First 1)
+        $steps.Add([pscustomobject]@{
+                Stage = (Get-B3nChainStage $f); Time = $f.Time; Id = $f.Id; Severity = $f.Severity; Title = $f.Title; Score = $f.Score
+                Group = $(if ($groupOf.ContainsKey($i)) { $groupOf[$i] } else { '' }); Why = $(if ($top.Count) { [string]$top[0].Text } else { '' })
+            })
+    }
+    $stageIdx = @{}; for ($s = 0; $s -lt $script:B3nChainStages.Count; $s++) { $stageIdx[$script:B3nChainStages[$s]] = $s }
+    $ordered = @($steps | Sort-Object @{ Expression = { $stageIdx[$_.Stage] } }, @{ Expression = { if ($_.Time) { [datetime]$_.Time } else { [datetime]::MaxValue } } } | Select-Object -First 40)
+    [pscustomobject]@{ Steps = $ordered; Groups = $groups.ToArray() }
+}
+
+# Kurzfazit in Klartext: Urteil, wichtigste Funde, naechste Schritte.
+function Get-B3nSummary {
+    param($Findings, $Verdict, $Chain, $Limits)
+    $crit = @($Findings | Where-Object { $_.Severity -eq 'Kritisch' })
+    $susp = @($Findings | Where-Object { $_.Severity -eq 'Verdaechtig' })
+    $level = [string]$Verdict.Recommendation.Level
+    $headline = switch ($level) {
+        'Neuaufsetzen' { 'Der Rechner ist mit hoher Wahrscheinlichkeit kompromittiert.' }
+        'Vertiefte Analyse' { 'Es gibt Hinweise, die eine manuelle Pruefung erfordern. Eine Kompromittierung ist weder bestaetigt noch ausgeschlossen.' }
+        default { 'Es wurde kein Hinweis auf Ausfuehrung oder Persistenz gefunden. Die Aussage gilt nur im Rahmen der abgedeckten Quellen.' }
+    }
+    $sentences = New-Object System.Collections.Generic.List[string]
+    $why = @($Verdict.Recommendation.Reasons | Where-Object { $_ } | Select-Object -First 2)
+    if ($why.Count) { $sentences.Add('Begruendung: ' + ($why -join ' ')) }
+    if ($Verdict.Executed) { $sentences.Add("Ausfuehrung der gemeldeten Datei: $($Verdict.Executed)") }
+    $stages = @($Chain.Steps | ForEach-Object { $_.Stage } | Select-Object -Unique)
+    if ($crit.Count -or $susp.Count) {
+        $sentences.Add("$($crit.Count) kritische und $($susp.Count) verdaechtige Befunde$(if ($stages.Count) { '; betroffene Stufen: ' + ($stages -join ', ') }).")
+    }
+    if (@($Chain.Groups).Count) { $sentences.Add("$(@($Chain.Groups).Count) zusammenhaengende Befundgruppe(n) erkannt (siehe Angriffsablauf).") }
+    if (@($Limits).Count) { $sentences.Add("$(@($Limits).Count) Einschraenkung(en) der Abdeckung beachten (Abschnitt Abdeckung und Grenzen).") }
+
+    $top = @($Findings | Where-Object { $_.Severity -in 'Kritisch', 'Verdaechtig' } | Sort-Object @{ Expression = { if ($_.Severity -eq 'Kritisch') { 0 } else { 1 } } }, @{ Expression = { $_.Score }; Descending = $true } |
+            Select-Object -First 5 | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Severity = $_.Severity; Score = $_.Score; Title = $_.Title } })
+
+    $next = New-Object System.Collections.Generic.List[string]
+    if ($level -eq 'Neuaufsetzen') {
+        $next.Add('Rechner vom Netz trennen (LAN/WLAN) und vom Netz getrennt lassen; nicht weiterarbeiten.')
+        $next.Add('Beweise sichern: diesen Bericht, die JSON- und CLIXML-Datei sowie bei Bedarf ein Speicherabbild/Triage (z. B. KAPE) auf ein externes Medium.')
+        $next.Add('Kennwoerter, Sitzungen und Tokens aller auf diesem Geraet genutzten Konten (Browser, E-Mail, VPN, Cloud) von einem sauberen Geraet aus aendern.')
+        $next.Add('Mit der IOC-Datei (*_iocs.csv) weitere Rechner im Netz auf dieselben Spuren pruefen.')
+        $next.Add('Rechner neu aufsetzen. Eine Bereinigung ersetzt das nicht.')
+    }
+    elseif ($level -eq 'Vertiefte Analyse') {
+        $next.Add('Kritische und verdaechtige Befunde manuell verifizieren (Befehlszeilen, Dateien, Zeitpunkte).')
+        $next.Add('Netzwerkisolation erwaegen und Triage-Daten sichern, bevor etwas veraendert wird.')
+        $next.Add('Mit der IOC-Datei (*_iocs.csv) weitere Rechner pruefen.')
+        $next.Add('Bestaetigt sich Schadcode mit Persistenz oder Zugriff auf Zugangsdaten: neu aufsetzen.')
+    }
+    else {
+        $next.Add('Gemeldete Datei in Quarantaene belassen bzw. loeschen und einen vollstaendigen AV-Scan durchfuehren.')
+        $next.Add('Benutzer zum Vorfall befragen (Herkunft der Datei, Zeitpunkt).')
+    }
+    if (@($Findings | Where-Object { $_.Severity -eq 'Kritisch' -and $_.Check -eq 'Process' }).Count) { $next.Insert(0, 'Es laufen noch kritische Prozesse: sofort vom Netz trennen.') }
+    [pscustomobject]@{ Level = $level; Headline = $headline; Sentences = $sentences.ToArray(); TopFindings = $top; NextSteps = $next.ToArray() }
+}
+
+# Indikatoren (IOC) aus kritischen und verdaechtigen Funden fuer die Suche auf weiteren Rechnern.
+# Hashes gueltig signierter Dateien (z. B. echtes python.exe) werden NICHT aufgenommen, sonst traefe die Suche jede Installation.
+function Get-B3nIocs {
+    param($Findings)
+    $rows = New-Object System.Collections.Generic.List[object]
+    $seen = @{}
+    function Add-B3nIoc {
+        param([string]$Type, [string]$Value, $F, [string]$Hint)
+        $Value = $Value.Trim().Trim('"')
+        if (-not $Value) { return }
+        $k = "$Type|$($Value.ToLowerInvariant())"
+        if ($seen.ContainsKey($k)) { return }
+        $seen[$k] = $true
+        $ctx = (@([string]$F.Check, [string]$F.Location, $Hint) | Where-Object { $_ }) -join ' | '
+        $rows.Add([pscustomobject][ordered]@{ Typ = $Type; Wert = $Value; Bewertung = [string]$F.Severity; Fund = [string]$F.Id; Titel = [string]$F.Title; Kontext = $ctx })
+    }
+    $userCls = 'UserWritable', 'Network', 'Other'
+    foreach ($f in @($Findings | Where-Object { $_.Severity -in 'Kritisch', 'Verdaechtig' })) {
+        $fis = @(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ -and $_.Path })
+        if ($f.Sha256 -and -not $fis.Count) { Add-B3nIoc 'SHA256' ([string]$f.Sha256).ToUpperInvariant() $f '' }
+        foreach ($fi in $fis) {
+            if ($fi.Sha256 -and [string]$fi.SigStatus -ne 'Valid') { Add-B3nIoc 'SHA256' ([string]$fi.Sha256).ToUpperInvariant() $f (Get-B3nLeafName ([string]$fi.Path)) }
+            if ((Get-B3nPathClass ([string]$fi.Path)) -in $userCls) {
+                Add-B3nIoc 'Pfad' ([string]$fi.Path) $f ''
+                Add-B3nIoc 'Dateiname' (Get-B3nLeafName ([string]$fi.Path)) $f ''
+            }
+        }
+        foreach ($u in @($f.Urls | Where-Object { $_ })) {
+            $uri = $null
+            if (-not [Uri]::TryCreate([string]$u, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin 'http', 'https', 'ftp') { continue }
+            $h = $uri.DnsSafeHost
+            if (-not $h -or $h -in 'localhost', '127.0.0.1', '::1') { continue }
+            Add-B3nIoc 'URL' ([string]$u) $f ''
+            Add-B3nIoc $(if ($uri.HostNameType -in 'IPv4', 'IPv6') { 'IP' } else { 'Domain' }) $h $f ''
+        }
+        if ([string]$f.Category -eq 'Persistence' -and $f.Name) { Add-B3nIoc 'Persistenz-Name' ([string]$f.Name) $f ([string]$f.Location) }
+    }
+    return $rows.ToArray()
+}
+
 function Invoke-B3nAnalysis {
     param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara)
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
@@ -737,12 +903,18 @@ function Invoke-B3nAnalysis {
     $i = 0
     foreach ($f in $ordered) { $i++; $f.Id = 'F{0:D4}' -f $i }
 
+    $verdict = Get-B3nVerdict -Findings $ordered -Collection $Collection
+    $limits = @(Get-B3nLimitNotes -Collection $Collection)
+    $chain = Get-B3nAttackChain -Findings $ordered
     [pscustomobject]@{
         Findings   = $ordered
-        Verdict    = Get-B3nVerdict -Findings $ordered -Collection $Collection
+        Verdict    = $verdict
+        Summary    = Get-B3nSummary -Findings $ordered -Verdict $verdict -Chain $chain -Limits $limits
+        Chain      = $chain
+        Iocs       = @(Get-B3nIocs -Findings $ordered)
         Timeline   = @(Get-B3nTimeline -Findings $ordered -Meta $Collection.Meta)
         VirusTotal = @($vtResults.Values)
-        Limits     = @(Get-B3nLimitNotes -Collection $Collection)
+        Limits     = $limits
         Counts     = [pscustomobject]@{
             Kritisch    = @($ordered | Where-Object { $_.Severity -eq 'Kritisch' }).Count
             Verdaechtig = @($ordered | Where-Object { $_.Severity -eq 'Verdaechtig' }).Count

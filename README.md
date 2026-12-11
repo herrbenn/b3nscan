@@ -7,7 +7,7 @@ DFIR-Triage für Windows nach einem AV-Alarm. B3nHunt beantwortet für **eine ge
 1. **Wurde sie ausgeführt?** Wann, von wem und wodurch (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell-Logs, LNK/JumpLists, Amcache/Shimcache …)?
 2. **Hat sie Persistenz oder andere Schadspuren hinterlassen?** (Run-Keys, Aufgaben inkl. versteckter, Dienste, WMI, COM, IFEO/Winlogon, Office, Browser-Erweiterungen, Defender-Ausnahmen, Konten, hosts/Proxy …)
 
-Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertiefte Analyse / Neuaufsetzen), begründetem Score je Fund, Timeline und einer Liste der nicht prüfbaren Bereiche. Dazu kommen JSON (vollständig) und optional eine CSV-Timeline.
+Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertiefte Analyse / Neuaufsetzen), begründetem Score je Fund, Timeline und einer Liste der nicht prüfbaren Bereiche. Oben steht „Auf einen Blick“ (Urteil in Klartext, wichtigste Funde, nächste Schritte), darunter der Angriffsablauf: kritische Funde nach Stufen (Herkunft, Dateien, Ausführung, Persistenz, Abwehr geschwächt) mit Verknüpfung über gemeinsame Dateien. Dazu kommen JSON (vollständig), optional eine CSV-Timeline und IOC-Dateien (`*_iocs.csv`, `*_ioc-hashes.txt` im Format von `config\ioc-hashes.txt`) für die Suche auf weiteren Rechnern.
 
 **Standardmäßig wird nichts verändert.** Konzept, Checkliste, Scoring und Grenzen stehen in [docs/KONZEPT.md](docs/KONZEPT.md).
 

@@ -43,6 +43,9 @@ function Get-B3nReportObject {
         Meta           = $Collection.Meta
         Target         = $Collection.Target
         Verdict        = $Analysis.Verdict
+        Summary        = $Analysis.Summary
+        AttackChain    = $Analysis.Chain
+        Iocs           = $Analysis.Iocs
         Counts         = $Analysis.Counts
         Limits         = $Analysis.Limits
         Environment    = $Collection.Environment
@@ -87,6 +90,27 @@ function Export-B3nTimelineCsv {
     }
     # Export-Csv -Encoding UTF8 schreibt in PS 5.1 ein BOM - damit erkennt Excel die Kodierung korrekt.
     @($rows) | Export-Csv -LiteralPath $Path -Delimiter ';' -NoTypeInformation -Encoding UTF8
+}
+
+# IOC-Liste als CSV (alle Typen) und als Hash-Datei im Format von config\ioc-hashes.txt (nur kritische Hashes nicht gueltig signierter Dateien).
+function Export-B3nIocFiles {
+    param([Parameter(Mandatory)]$Analysis, [Parameter(Mandatory)]$Collection, [Parameter(Mandatory)][string]$BasePath)
+    $iocs = @($Analysis.Iocs)
+    $out = [ordered]@{ Ioc = $null; IocHashes = $null }
+    if (-not $iocs.Count) { return [pscustomobject]$out }
+    $rows = foreach ($i in $iocs) {
+        [pscustomobject][ordered]@{ Typ = $i.Typ; Wert = ConvertTo-B3nCsvSafe $i.Wert; Bewertung = $i.Bewertung; Fund = $i.Fund; Titel = ConvertTo-B3nCsvSafe $i.Titel; Kontext = ConvertTo-B3nCsvSafe $i.Kontext }
+    }
+    $out.Ioc = "$($BasePath)_iocs.csv"
+    @($rows) | Export-Csv -LiteralPath $out.Ioc -Delimiter ';' -NoTypeInformation -Encoding UTF8
+    $hashes = @($iocs | Where-Object { $_.Typ -eq 'SHA256' -and $_.Bewertung -eq 'Kritisch' })
+    if ($hashes.Count) {
+        $out.IocHashes = "$($BasePath)_ioc-hashes.txt"
+        $lines = @("# B3nHunt-IOC-Hashes von $($Collection.Meta.ComputerName) - zum Anhaengen an config\ioc-hashes.txt (HASH;Bezeichnung)") +
+        @($hashes | ForEach-Object { '{0};B3nHunt {1} {2} {3}' -f $_.Wert, $Collection.Meta.ComputerName, $_.Fund, (($_.Titel -replace '[;\r\n]', ' ').Trim()) })
+        [IO.File]::WriteAllLines($out.IocHashes, $lines, (New-Object Text.UTF8Encoding $false))
+    }
+    return [pscustomobject]$out
 }
 
 # ------------------------------------------------------------------------------------------- HTML
@@ -242,6 +266,9 @@ details.finding.kritisch{border-left-color:#c62828}details.finding.verdaechtig{b
 summary{cursor:pointer}pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;font-size:12px;max-height:400px;overflow:auto;background:#f6f8fa;padding:6px}
 .verdict{font-size:16px;font-weight:600}.rec{padding:10px 14px;border-radius:4px;margin-top:10px}.rec.Neuaufsetzen{background:#fde7e7;border:1px solid #c62828}.rec.Vertiefte{background:#fff3e0;border:1px solid #ef8f00}.rec.Bereinigung{background:#e8f5e9;border:1px solid #2e7d32}
 .toolbar{position:sticky;top:0;background:#f4f6f9;padding:8px 0;z-index:2}.toolbar input[type=search]{width:360px;padding:5px}ul.reasons{margin:0;padding-left:18px}.pts{display:inline-block;min-width:34px;font-weight:700}
+.glance ol{margin:6px 0 12px;padding-left:22px}.glance li{margin:3px 0}.glance h3{font-size:14px;margin:12px 0 4px;color:#56607a}
+.chain .stage{display:flex;gap:14px;border:1px solid #dde2ea;border-radius:4px;padding:8px 12px;background:#fafbfd}.chain .stname{flex:0 0 150px;font-weight:700;color:#1d2330}
+.chain .stage ul{margin:0;padding-left:18px;flex:1}.chain .stage li{margin:3px 0}.chain .arrow{text-align:center;color:#9aa3b5;line-height:20px}.grp{background:#37474f;color:#fff}
 .st-OK{color:#2e7d32}.st-Error{color:#c62828;font-weight:600}.st-Partial,.st-NotAvailable{color:#ef8f00}.st-Skipped{color:#7a8396}
 '@
 
@@ -252,9 +279,53 @@ summary{cursor:pointer}pre{margin:0;white-space:pre-wrap;word-break:break-word;f
     [void]$sb.Append("<header><h1>B3nHunt &ndash; Untersuchungsbericht $(ConvertTo-B3nHtmlText $m.ComputerName)</h1>")
     [void]$sb.Append("<div class=""sub"">Erstellt $(Format-B3nTime $m.FinishedUtc) von $(ConvertTo-B3nHtmlText $m.CollectedBy) &middot; Zeitfenster $(Format-B3nTime $m.WindowStart) bis $(Format-B3nTime $m.WindowEnd)$(if ($m.AlertTimeUtc) { " &middot; AV-Alarm $(Format-B3nTime $m.AlertTimeUtc)" }) &middot; Version $(ConvertTo-B3nHtmlText $m.ToolVersion)</div></header><main>")
 
-    # Zusammenfassung: beantwortet die beiden Leitfragen und gibt die Empfehlung.
     $recClass = ([string]$v.Recommendation.Level -split ' ')[0]
-    [void]$sb.Append('<section><h2>Zusammenfassung</h2><table class="kv">')
+
+    # Auf einen Blick: Klartext fuer Leser ohne DFIR-Hintergrund.
+    $sm = $Analysis.Summary
+    if ($sm) {
+        [void]$sb.Append("<section class=""glance""><h2>Auf einen Blick</h2><div class=""rec $recClass""><b>$(ConvertTo-B3nHtmlText $sm.Headline)</b></div>")
+        foreach ($s in @($sm.Sentences)) { [void]$sb.Append("<p>$(ConvertTo-B3nHtmlText $s)</p>") }
+        if (@($sm.TopFindings).Count) {
+            [void]$sb.Append('<h3>Wichtigste Funde</h3><ol>')
+            foreach ($tf in @($sm.TopFindings)) { [void]$sb.Append("<li>$(Get-B3nSevBadge $tf.Severity) <a href=""#$($tf.Id)"">$($tf.Id)</a> $(ConvertTo-B3nHtmlText $tf.Title) <span class=""muted"">(Score $($tf.Score))</span></li>") }
+            [void]$sb.Append('</ol>')
+        }
+        [void]$sb.Append('<h3>N&auml;chste Schritte</h3><ol>')
+        foreach ($s in @($sm.NextSteps)) { [void]$sb.Append("<li>$(ConvertTo-B3nHtmlText $s)</li>") }
+        [void]$sb.Append('</ol></section>')
+    }
+
+    # Angriffsablauf: kritische Funde nach Stufen, zusammenhaengende Funde mit gleichem Buchstaben.
+    $stageLabel = @{ 'Herkunft' = 'Herkunft'; 'Dateien' = 'Dateien'; 'Ausfuehrung' = 'Ausf&uuml;hrung'; 'Persistenz' = 'Persistenz'; 'Abwehr geschwaecht' = 'Abwehr geschw&auml;cht'; 'Weitere Manipulation' = 'Weitere Manipulation' }
+    $ch = $Analysis.Chain
+    [void]$sb.Append('<section class="chain"><h2>Angriffsablauf</h2>')
+    if (-not $ch -or -not @($ch.Steps).Count) {
+        [void]$sb.Append('<p class="muted">Keine kritischen Funde &ndash; kein Angriffsablauf ableitbar.</p>')
+    }
+    else {
+        [void]$sb.Append('<p class="muted">Kritische Funde (und mit ihnen verkn&uuml;pfte oder auf die gemeldete Datei bezogene), geordnet nach Stufe und Zeit. Gleiche Buchstaben = gemeinsame Datei, gemeinsamer Hash oder Dateiname in der Befehlszeile. Keine Beweiskette: die Zuordnung ist ein Hinweis.</p>')
+        $first = $true
+        foreach ($stage in $script:B3nChainStages) {
+            $st = @($ch.Steps | Where-Object { $_.Stage -eq $stage })
+            if (-not $st.Count) { continue }
+            if (-not $first) { [void]$sb.Append('<div class="arrow">&#9660;</div>') }
+            $first = $false
+            [void]$sb.Append("<div class=""stage""><div class=""stname"">$($stageLabel[$stage])</div><ul>")
+            foreach ($x in $st) {
+                $g = if ($x.Group) { " <span class=""badge grp"">$($x.Group)</span>" } else { '' }
+                $tm = if ($x.Time) { "<span class=""muted"">$(Format-B3nTime $x.Time)</span> " } else { '' }
+                $whyHtml = if ($x.Why) { ' <span class="muted">&ndash; ' + (ConvertTo-B3nHtmlText $x.Why) + '</span>' } else { '' }
+                [void]$sb.Append("<li>$tm$(Get-B3nSevBadge $x.Severity)$g <a href=""#$($x.Id)"">$($x.Id)</a> $(ConvertTo-B3nHtmlText $x.Title)$whyHtml</li>")
+            }
+            [void]$sb.Append('</ul></div>')
+        }
+        foreach ($g in @($ch.Groups)) { [void]$sb.Append("<p class=""muted""><span class=""badge grp"">$($g.Group)</span> $(Get-B3nIdLinks $g.Ids)</p>") }
+    }
+    [void]$sb.Append('</section>')
+
+    # Leitfragen: beantwortet die beiden Fragen und gibt die Empfehlung.
+    [void]$sb.Append('<section><h2>Leitfragen und Empfehlung</h2><table class="kv">')
     [void]$sb.Append("<tr><th>1. Ausgef&uuml;hrt?</th><td class=""verdict"">$(ConvertTo-B3nHtmlText $v.Executed)</td></tr>")
     $vrows = [ordered]@{
         'Erste Ausfuehrung'  = (Format-B3nTime $v.FirstExecutionUtc)
@@ -324,6 +395,18 @@ summary{cursor:pointer}pre{margin:0;white-space:pre-wrap;word-break:break-word;f
     }
     [void]$sb.Append('</table></section>')
 
+    # Indikatoren (IOC)
+    $iocRows = @($Analysis.Iocs)
+    if ($iocRows.Count) {
+        [void]$sb.Append("<section><details><summary><h2 style=""display:inline"">Indikatoren (IOC) &ndash; $($iocRows.Count) Eintr&auml;ge f&uuml;r die Suche auf weiteren Rechnern</h2></summary>")
+        [void]$sb.Append('<p class="muted">Aus kritischen und verd&auml;chtigen Funden. Als Datei <code>*_iocs.csv</code> neben dem Bericht; kritische Hashes zus&auml;tzlich als <code>*_ioc-hashes.txt</code> im Format von <code>config\ioc-hashes.txt</code>. Hashes g&uuml;ltig signierter Dateien fehlen absichtlich.</p>')
+        [void]$sb.Append('<table><tr><th>Typ</th><th>Wert</th><th>Bewertung</th><th>Fund</th><th>Kontext</th></tr>')
+        foreach ($i in $iocRows) {
+            [void]$sb.Append("<tr><td>$(ConvertTo-B3nHtmlText $i.Typ)</td><td>$(ConvertTo-B3nHtmlText $i.Wert)</td><td>$(Get-B3nSevBadge $i.Bewertung)</td><td><a href=""#$($i.Fund)"">$($i.Fund)</a></td><td>$(ConvertTo-B3nHtmlText $i.Kontext)</td></tr>")
+        }
+        [void]$sb.Append('</table></details></section>')
+    }
+
     # Abdeckung und Grenzen
     [void]$sb.Append('<section><h2>Abdeckung und Grenzen der Aussage</h2><ul>')
     foreach ($l in @($Analysis.Limits)) { [void]$sb.Append("<li>$(ConvertTo-B3nHtmlText $l)</li>") }
@@ -392,7 +475,9 @@ function Export-B3nReport {
     if (-not (Test-Path -LiteralPath $OutputDirectory)) { $null = New-Item -ItemType Directory -Path $OutputDirectory -Force }
     $safeName = ([string]$Collection.Meta.ComputerName) -replace '[^\w\-]', '_'
     $base = Join-Path $OutputDirectory ('B3nHunt_{0}_{1}' -f $safeName, ([datetime]$Collection.Meta.StartedUtc).ToUniversalTime().ToString('yyyyMMdd_HHmmss'))
-    $paths = [ordered]@{ Html = "$base.html"; Json = "$base.json"; Csv = $null }
+    $paths = [ordered]@{ Html = "$base.html"; Json = "$base.json"; Csv = $null; Ioc = $null; IocHashes = $null }
+    $iocPaths = Export-B3nIocFiles -Analysis $Analysis -Collection $Collection -BasePath $base
+    $paths.Ioc = $iocPaths.Ioc; $paths.IocHashes = $iocPaths.IocHashes
     Export-B3nJson -Collection $Collection -Analysis $Analysis -RemediationLog $RemediationLog -Path $paths.Json
     Export-B3nHtml -Collection $Collection -Analysis $Analysis -RemediationLog $RemediationLog -Path $paths.Html
     if ($Csv) { $paths.Csv = "$($base)_timeline.csv"; Export-B3nTimelineCsv -Analysis $Analysis -Path $paths.Csv }
