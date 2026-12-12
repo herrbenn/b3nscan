@@ -28,7 +28,7 @@ function Test-B3nOfficeParent { param([string]$Parent) if (-not $Parent) { retur
 function Test-B3nKeepProcess {
     param([string]$Image, [string]$CommandLine, [string]$Parent)
     # Eigener Aufruf: kein Namensabgleich mit der gemeldeten Datei, die uebrigen Kriterien gelten weiter.
-    if (-not (Test-B3nSelfCommand $CommandLine) -and (Test-B3nTargetText "$Image | $CommandLine | $Parent")) { return $true }
+    if (-not (Test-B3nSelfCommand $CommandLine $Image) -and (Test-B3nTargetText "$Image | $CommandLine | $Parent")) { return $true }
     if ((Get-B3nPathClass $Image) -in 'UserWritable', 'Other', 'Network') { return $true }
     if ((Get-B3nPatternHits $CommandLine).Count -gt 0) { return $true }
     if (Test-B3nLolbin $Image) {

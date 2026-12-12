@@ -213,14 +213,14 @@ function Get-B3nArtifactTargetMatch {
     $fileInfos = @(@($a.FileInfo) + @($a.ArgFiles) | Where-Object { $_ })
     $sha256 = @(@($a.Sha256) + @($fileInfos | ForEach-Object { $_.Sha256 }) | Where-Object { $_ })
     if (@($sha256 | Where-Object { $Target.Sha256 -contains $_ }).Count) { return 'Hash' }
-    # Eigener Aufruf nennt die Datei nur als Parameter - das ist kein Bezug (Hash-Treffer oben zaehlen weiter).
-    if (@($a.Flags) -contains 'SelfInvocation') { return $null }
     $sha1 = @(@($fileInfos | ForEach-Object { $_.Sha1 }) + @($(if ($a.Details) { $a.Details.Sha1 })) | Where-Object { $_ })
     if (@($sha1 | Where-Object { $Target.Sha1 -contains $_ }).Count) { return 'Hash' }
 
     $paths = @(@($a.Path) + @($fileInfos | ForEach-Object { $_.Path }) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim('"').ToLowerInvariant() })
     if (@($paths | Where-Object { $Target.Paths -contains $_ }).Count) { return 'Path' }
-    $texts = @(@($a.CommandLine, $(if (-not $DirectOnly) { $a.Text }), $(if ($a.Details) { $a.Details.Parent })) | Where-Object { $_ })
+    # Eigener Aufruf nennt die Datei nur als Parameter: nur diese Befehlszeile zaehlt nicht; Hash, Pfad und Name gelten weiter.
+    $cmd = if (@($a.Flags) -contains 'SelfInvocation') { $null } else { $a.CommandLine }
+    $texts = @(@($cmd, $(if (-not $DirectOnly) { $a.Text }), $(if ($a.Details) { $a.Details.Parent })) | Where-Object { $_ })
     foreach ($t in $texts) { if ((Test-B3nTargetText -Text $t -Target $Target) -eq 'Path') { return 'Path' } }
 
     if (Test-B3nTargetName -Name $a.Name -Target $Target) { return 'Name' }

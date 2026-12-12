@@ -120,7 +120,12 @@ function Invoke-B3nCheck {
 # Aufruf von B3nHunt selbst: "-TargetFileName rechnung.pdf.exe" im eigenen Aufruf darf nicht als Bezug zur gemeldeten Datei zaehlen.
 # Solche Funde werden NICHT verworfen, sie erhalten nur 'SelfInvocation' und keinen Namens-/Textabgleich mit der Datei.
 # Pfad, Muster, Signatur und Hash werden weiter bewertet - eine Malware namens B3nHunt.ps1 bleibt so sichtbar.
-function Test-B3nSelfCommand { param([string]$CommandLine) return [bool]($CommandLine -match '(?i)(^|[\s"''\\/&])B3nHunt\.ps1\b') }
+function Test-B3nSelfCommand {
+    param([string]$CommandLine, [string]$Image)
+    # Nur PowerShell als ausfuehrendes Programm (leer = History-Zeile ohne Programmangabe).
+    if ($Image -and (Get-B3nLeafName $Image) -notin 'powershell.exe', 'pwsh.exe') { return $false }
+    return [bool]($CommandLine -match '(?i)(^|[\s"''\\/&])B3nHunt\.ps1\b')
+}
 
 # -VirusTotalApiKey (auch abgekuerzt bis -VirusTotalA) samt Wert schwaerzen, dazu die Werte aus $script:B3nSecrets
 # (nur lokal gesetzt; der Schluessel wird nie zum Zielrechner uebertragen).
@@ -158,7 +163,7 @@ function New-B3nArtifact {
     # VirusTotal-Schluessel aus mitgesammelten Befehlszeilen (eigener Aufruf, History, Transkripte) nie in den Bericht.
     $Text = Hide-B3nSecret $Text; $CommandLine = Hide-B3nSecret $CommandLine; $Title = Hide-B3nSecret $Title
     foreach ($k in @($Details.Keys)) { if ($Details[$k] -is [string]) { $Details[$k] = Hide-B3nSecret $Details[$k] } }
-    if ((Test-B3nSelfCommand $CommandLine) -or ($Details['ParentCommandLine'] -is [string] -and (Test-B3nSelfCommand $Details['ParentCommandLine']))) { $Flags = @($Flags) + 'SelfInvocation' }
+    if (Test-B3nSelfCommand $CommandLine $Path) { $Flags = @($Flags) + 'SelfInvocation' }
     if ($Text -and $Text.Length -gt 4000) { $Text = $Text.Substring(0, 4000) + ' [gekuerzt]' }
     if ($CommandLine -and $CommandLine.Length -gt 4000) { $CommandLine = $CommandLine.Substring(0, 4000) + ' [gekuerzt]' }
     [pscustomobject]@{
