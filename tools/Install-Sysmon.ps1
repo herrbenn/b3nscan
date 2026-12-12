@@ -1,5 +1,3 @@
-
-[OK] Command outcome recorded
 ﻿<#
     Install-Sysmon.ps1 - installiert Microsoft Sysmon mit der B3nHunt-Konfiguration (config\sysmon.xml) oder einer eigenen.
 
