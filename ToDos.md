@@ -61,7 +61,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Betrieb
 - [x] **Exit-Code nach Urteil (2026-12-12):** 0 = unauffällig, 2 = vertiefte Analyse, 3 = neu aufsetzen (1 bleibt Fehler). Damit können RMM, geplante Aufgaben und Sammelskripte das Ergebnis auswerten, ohne das JSON zu lesen. Per Offline-Neuanalyse geprüft (0 und 3).
-- [ ] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte:** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\B3nHunt.ps1 -ComputerName PC01 -AlertTime '…'`. Wichtig, weil der Installer bei Updates das Skript überschreibt und angepasste Variablen verloren gehen.
+- [x] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte (2026-12-12):** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\B3nHunt.ps1 -ComputerName PC01 -AlertTime '…'`. `[CmdletBinding()]` lehnt Tippfehler ab. Schalter sind bewusst nicht `[bool]` (über `-File` unbrauchbar) und werden selbst umgewandelt; sonst wäre z. B. `-RemediationMode 0` als Text wahr gewesen. Dabei gefunden und behoben: Remote-Modus scheiterte seit v1.0.0 an `-MaximumReceivedDataSizePerCommand 2GB` (Int32-Überlauf). Offen: echter Remote-Lauf gegen einen Rechner mit WinRM.
 - [ ] **VirusTotal-Schlüssel nicht im Klartext im Skript:** zusätzlich `$env:B3N_VT_KEY` als Quelle zulassen, damit der Schlüssel nicht mit Kopien des Skripts weitergegeben wird.
 - [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
 - [ ] Optional signierte Release-Version.

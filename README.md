@@ -21,7 +21,12 @@ Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertieft
 ## Bedienung
 
 1. Ordner auf den Analyse- oder Zielrechner kopieren (z. B. vom USB-Stick).
-2. `B3nHunt.ps1` öffnen und den Block **KONFIGURATION** oben anpassen. Es gibt keine Parameter:
+2. `B3nHunt.ps1` öffnen und den Block **KONFIGURATION** oben anpassen **oder** dieselben Namen beim Start als Parameter übergeben (Parameter überstehen Updates, im Skript geänderte Werte nicht). Schalter nehmen `1`/`0` oder `$true`/`$false`:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30' -AllowVssCopy 0
+   ```
+
 
    | Variable | Bedeutung | Standard |
    |---|---|---|

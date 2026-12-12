@@ -7,61 +7,66 @@
 
     Bedienung: Variablen im Abschnitt KONFIGURATION anpassen und das Skript in einer
     Windows PowerShell 5.1 (64 Bit) "Als Administrator" starten:  .\B3nHunt.ps1
+    Alternativ alle Werte als Parameter:  .\B3nHunt.ps1 -ComputerName PC01 -AlertTime '08.12.2026 14:30'
     Ohne Angaben wird der lokale Rechner allgemein untersucht (Rueckblick $LookbackDaysWithoutAlert Tage).
 
     Standardmaessig wird NICHTS veraendert. Bereinigung nur mit $RemediationMode = $true und Einzelbestaetigung.
 #>
 
 #region ===================================== KONFIGURATION =====================================
+# Werte hier anpassen ODER beim Start als Parameter uebergeben (Parameter haben Vorrang), z. B.:
+#   .\B3nHunt.ps1 -ComputerName PC01 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30'
+# Parameter ueberleben Updates; hier geaenderte Werte ueberschreibt der Installer.
+[CmdletBinding()]
+param(
+    # Zielrechner. Leer = dieser Rechner. Sonst Name/FQDN; Zugriff per WinRM, Administratorrechte auf dem Ziel erforderlich.
+    [string]$ComputerName = '',
+    # Anmeldedaten fuer WinRM. $null = aktuelles Konto. Beispiel: -Credential (Get-Credential)
+    [pscredential]$Credential = $null,
 
-# Zielrechner. Leer = dieser Rechner. Sonst Name/FQDN; Zugriff per WinRM, Administratorrechte auf dem Ziel erforderlich.
-$ComputerName = ''
-# Anmeldedaten fuer WinRM. $null = aktuelles Konto. Beispiel: $Credential = Get-Credential
-$Credential = $null
+    # Gemeldete Datei (mindestens eine Angabe empfohlen; Umgebungsvariablen wie %APPDATA% werden auf dem Ziel aufgeloest).
+    [string]$TargetPath = '',          # z. B. 'C:\Users\max\Downloads\rechnung.pdf.exe'
+    [string]$TargetSha256 = '',        # 64 Hex-Zeichen
+    [string]$TargetFileName = '',      # nur Name, falls die Datei geloescht/in Quarantaene ist, z. B. 'rechnung.pdf.exe'
 
-# Gemeldete Datei (mindestens eine Angabe empfohlen; Umgebungsvariablen wie %APPDATA% werden auf dem Ziel aufgeloest).
-$TargetPath = ''          # z. B. 'C:\Users\max\Downloads\rechnung.pdf.exe'
-$TargetSha256 = ''        # 64 Hex-Zeichen
-$TargetFileName = ''      # nur Name, falls die Datei geloescht/in Quarantaene ist, z. B. 'rechnung.pdf.exe'
+    # Zeitpunkt des AV-Alarms in Ortszeit DIESES Rechners (z. B. '08.12.2026 14:30') oder mit Zone ('2026-12-08T13:30:00Z'). Leer = unbekannt.
+    [string]$AlertTime = '',
+    [int]$WindowHours = 24,                 # Zeitfenster +/- Stunden um den Alarm
+    [int]$LookbackDaysWithoutAlert = 7,     # Rueckblick in Tagen, wenn kein Alarmzeitpunkt bekannt ist
+    [string]$TargetUser = '',               # optional: betroffener Benutzer (z. B. 'max' oder 'DOMAIN\max')
 
-# Zeitpunkt des AV-Alarms in Ortszeit DIESES Rechners (z. B. '08.12.2026 14:30') oder mit Zone ('2026-12-08T13:30:00Z'). Leer = unbekannt.
-$AlertTime = ''
-$WindowHours = 24                 # Zeitfenster +/- Stunden um den Alarm
-$LookbackDaysWithoutAlert = 7     # Rueckblick in Tagen, wenn kein Alarmzeitpunkt bekannt ist
-$TargetUser = ''                  # optional: betroffener Benutzer (z. B. 'max' oder 'DOMAIN\max')
+    # Ausgabe
+    [string]$OutputDirectory = '',          # leer = Reports neben dem Skript
+    $ExportCsvTimeline = $true,
+    [string]$AllowlistFile = '',            # leer = config\allowlist.json neben dem Skript
+    # Rohsammlung als .clixml neben dem Bericht speichern (fuer spaetere Neuanalyse mit geaenderten Regeln; enthaelt Hostdaten wie der Bericht).
+    $SaveCollection = $true,
+    # Offline-Neuanalyse: Pfad zu einer gespeicherten *.clixml. Dann wird NICHTS gesammelt, kein YARA, keine Bereinigung; Adminrechte nicht noetig.
+    [string]$FromCollection = '',
 
-# Ausgabe
-$OutputDirectory = Join-Path $PSScriptRoot 'Reports'
-$ExportCsvTimeline = $true
-$AllowlistFile = Join-Path $PSScriptRoot 'config\allowlist.json'
-# Rohsammlung als .clixml neben dem Bericht speichern (fuer spaetere Neuanalyse mit geaenderten Regeln; enthaelt Hostdaten wie der Bericht).
-$SaveCollection = $true
-# Offline-Neuanalyse: Pfad zu einer gespeicherten *.clixml. Dann wird NICHTS gesammelt, kein YARA, keine Bereinigung; Adminrechte nicht noetig.
-$FromCollection = ''
+    # VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = keine Abfrage.
+    [string]$VirusTotalApiKey = '',
+    [int]$VirusTotalMaxLookups = 25,
+    $VirusTotalPublicApi = $true,     # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
 
-# VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = keine Abfrage.
-$VirusTotalApiKey = ''
-$VirusTotalMaxLookups = 25
-$VirusTotalPublicApi = $true      # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
+    # YARA (optional): Regeln aus config\yara\*.yar gegen auffaellige Dateien. Leer = tools\yara64.exe (kein PATH: das Skript laeuft meist als Admin).
+    # Nur bei lokaler Untersuchung (Remote-Pfade sind hier nicht lesbar).
+    [string]$YaraExe = '',
 
-# YARA (optional): Regeln aus config\yara\*.yar gegen auffaellige Dateien. Leer = tools\yara64.exe (kein PATH: das Skript laeuft meist als Admin).
-# Nur bei lokaler Untersuchung (Remote-Pfade sind hier nicht lesbar).
-$YaraExe = ''
+    # Gesperrte Dateien (z. B. Amcache.hve) per Volume-Shadow-Copy lesen (esentutl /vss, Windows-Bordmittel).
+    # Erzeugt kurzzeitig einen Schattenkopie-Snapshot. $false = keinerlei Snapshot; dann fehlen u. U. Amcache und gesperrte Hives.
+    $AllowVssCopy = $true,
 
-# Gesperrte Dateien (z. B. Amcache.hve) per Volume-Shadow-Copy lesen (esentutl /vss, Windows-Bordmittel).
-# Erzeugt kurzzeitig einen Schattenkopie-Snapshot. $false = keinerlei Snapshot; dann fehlen u. U. Amcache und gesperrte Hives.
-$AllowVssCopy = $true
+    # Grenzen fuer Laufzeit und Speicher
+    [int]$MaxHashSizeMB = 200,              # groessere Dateien werden nicht gehasht/signaturgeprueft
+    [int]$FileSweepMaxFiles = 3000,         # max. auffaellige Dateien, die der Dateisystem-Sweep detailliert auswertet
+    [int]$FileSweepMaxEntries = 1500000,    # max. Verzeichniseintraege, die der Sweep durchlaeuft
+    [int]$MaxEventsPerQuery = 20000,        # max. Ereignisse je Protokollabfrage
 
-# Grenzen fuer Laufzeit und Speicher
-$MaxHashSizeMB = 200              # groessere Dateien werden nicht gehasht/signaturgeprueft
-$FileSweepMaxFiles = 3000         # max. auffaellige Dateien, die der Dateisystem-Sweep detailliert auswertet
-$FileSweepMaxEntries = 1500000    # max. Verzeichniseintraege, die der Sweep durchlaeuft
-$MaxEventsPerQuery = 20000        # max. Ereignisse je Protokollabfrage
-
-# Bereinigung (Standard: aus). Jede Aktion wird einzeln abgefragt und vorher gesichert.
-$RemediationMode = $false
-$RemediationMinSeverity = 'Kritisch'   # 'Kritisch' oder 'Verdaechtig'
-
+    # Bereinigung (Standard: aus). Jede Aktion wird einzeln abgefragt und vorher gesichert.
+    $RemediationMode = $false,
+    [ValidateSet('Kritisch', 'Verdaechtig')][string]$RemediationMinSeverity = 'Kritisch'
+)
 #endregion =======================================================================================
 
 # Kein globales ErrorAction 'Stop': die Sammelmodule behandeln Fehler je Pruefung selbst (Abdeckungstabelle im Bericht).
@@ -77,6 +82,25 @@ if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion.Major 
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     Stop-B3nWithError '64-Bit-PowerShell erforderlich (nicht "Windows PowerShell (x86)"), sonst liefert die WOW64-Umleitung falsche Ergebnisse.'
 }
+
+# Schalter ohne [bool]-Typ: "powershell.exe -File" uebergibt Text, und [bool] lehnt dort auch "0"/"$false" ab.
+# Ohne Umwandlung waere der Text "0" wahr (z. B. -RemediationMode 0 schaltete die Bereinigung EIN).
+function ConvertTo-B3nSwitch {
+    param($Value, [string]$Name)
+    if ($Value -is [bool]) { return $Value }
+    switch -Regex (([string]$Value).Trim()) {
+        '^(1|true|\$true|ja|yes)$' { return $true }
+        '^(0|false|\$false|nein|no)$' { return $false }
+    }
+    Stop-B3nWithError "$Name erwartet `$true/`$false (oder 1/0), erhalten: '$Value'"
+}
+$ExportCsvTimeline = ConvertTo-B3nSwitch $ExportCsvTimeline 'ExportCsvTimeline'
+$SaveCollection = ConvertTo-B3nSwitch $SaveCollection 'SaveCollection'
+$VirusTotalPublicApi = ConvertTo-B3nSwitch $VirusTotalPublicApi 'VirusTotalPublicApi'
+$AllowVssCopy = ConvertTo-B3nSwitch $AllowVssCopy 'AllowVssCopy'
+$RemediationMode = ConvertTo-B3nSwitch $RemediationMode 'RemediationMode'
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot 'Reports' }
+if (-not $AllowlistFile) { $AllowlistFile = Join-Path $PSScriptRoot 'config\allowlist.json' }
 
 $FromCollection = ([string]$FromCollection).Trim().Trim('"')
 if ($FromCollection -and -not (Test-Path -LiteralPath $FromCollection -PathType Leaf)) { Stop-B3nWithError "FromCollection nicht gefunden: '$FromCollection'" }
@@ -151,7 +175,8 @@ try {
     }
     elseif ($isRemote) {
         Write-Host "Verbinde per WinRM mit $ComputerName ..." -ForegroundColor Cyan
-        $opt = New-PSSessionOption -MaximumReceivedObjectSize 1GB -MaximumReceivedDataSizePerCommand 2GB
+        # Beide Werte sind Int32: 2GB waere 1 Byte zu viel und liess den Remote-Modus bis v1.0.1 sofort scheitern.
+        $opt = New-PSSessionOption -MaximumReceivedObjectSize 1GB -MaximumReceivedDataSizePerCommand ([int]::MaxValue)
         $sp = @{ ComputerName = $ComputerName; SessionOption = $opt }
         if ($Credential) { $sp.Credential = $Credential }
         $session = New-PSSession @sp -ErrorAction Stop

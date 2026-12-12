@@ -42,7 +42,12 @@ The installer checks every download against its SHA256 and stops if they differ.
 
 ## Usage
 
-1. Open `B3nHunt.ps1` and edit the **KONFIGURATION** block at the top. The script has no parameters:
+1. Open `B3nHunt.ps1` and edit the **KONFIGURATION** block at the top, **or** pass the same names as parameters (parameters survive updates, values edited in the script do not). Switches take `1`/`0` or `$true`/`$false`:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1 -TargetFileName 'invoice.pdf.exe' -AlertTime '2026-12-08T13:30:00Z' -AllowVssCopy 0
+   ```
+
 
    | Variable | Meaning | Default |
    |---|---|---|
