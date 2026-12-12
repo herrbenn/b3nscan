@@ -99,6 +99,18 @@ With `$RemediationMode = $true`, B3nHunt offers a matching action after the repo
 
 Backups are stored in `Reports\Backup_<time>` (remote: `%ProgramData%\B3nHunt\Backup_<time>` on the target). B3nHunt does not kill running processes; the report contains a note instead. If the recommendation is **reinstall**, a cleanup does not replace reinstalling.
 
+## Installing Sysmon (optional, in advance)
+
+Sysmon logs process starts with command line and hash, network, DNS, LSASS access and autostart changes: the strongest evidence B3nHunt can use. It only records **from installation onward**, so deploy it to all machines in advance, not after the alert.
+
+```powershell
+.\tools\Install-Sysmon.ps1                                   # downloads Sysmon from Sysinternals, verifies the Microsoft signature
+.\tools\Install-Sysmon.ps1 -ConfigFile .\custom.xml -LogSizeMB 1024
+.\tools\Install-Sysmon.ps1 -ZipPath .\Sysmon.zip             # offline
+```
+
+The bundled `config\sysmon.xml` is lean and covers exactly the events B3nHunt reads (1/3/8/10/11/13/15/22). If Sysmon is already installed, only the configuration is updated. The log is enlarged to 256 MB. Installing accepts the Sysinternals license. On a machine under investigation, **run B3nHunt first**: the installation itself leaves service and registry traces. Uninstall: `Sysmon64.exe -u`.
+
 ## Configuration files
 
 - `config\allowlist.json`: trusted publishers (`trustedPublishers`, only with a valid signature) and entries with the criteria `check`, `name`, `pathRegex`, `commandLineRegex`, `titleRegex`, `signer`, `sha256` (all given criteria must match). Findings related to the reported file are never hidden. Secure path entries with `signer` where possible.

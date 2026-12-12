@@ -426,6 +426,10 @@ try {
         $t = [pscustomobject]@{ Defined = $true; Paths = @(); Names = @('rechnung.pdf.exe'); Sha256 = @(); Sha1 = @() }
         $aOwn = New-B3nArtifact -Check T -Category Execution -CommandLine $own -Details @{ ParentCommandLine = "x -VirusTotalApiKey abc123" }
         $aOther = New-B3nArtifact -Check T -Category Execution -CommandLine $other
+        $aFake = New-B3nArtifact -Check T -Category Execution -Path 'C:\Users\bob\AppData\x.exe' -CommandLine $own
+        $aPath = New-B3nArtifact -Check T -Category Execution -Path "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -CommandLine $own
+        $tP = [pscustomobject]@{ Defined = $true; Paths = @("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe".ToLowerInvariant()); Names = @(); Sha256 = @(); Sha1 = @() }
+        if (@($aFake.Flags) -contains 'SelfInvocation' -or -not (@($aPath.Flags) -contains 'SelfInvocation') -or (Get-B3nArtifactTargetMatch -Artifact $aPath -Target $tP) -ne 'Path') { return $false }
         $script:B3nSecrets = @('geheimer-schluessel-123')
         $lit = Hide-B3nSecret 'Key geheimer-schluessel-123 im Text'
         $script:B3nSecrets = @()
@@ -434,6 +438,12 @@ try {
         $null -eq (Get-B3nArtifactTargetMatch -Artifact $aOwn -Target $t) -and $null -ne (Get-B3nArtifactTargetMatch -Artifact $aOther -Target $t) -and
         $aOwn.CommandLine -notmatch 'abc123' -and $aOwn.Details['ParentCommandLine'] -notmatch 'abc123' -and $lit -eq 'Key [entfernt] im Text' -and
         (Hide-B3nSecret "x -VirusTotalA 'k e y'") -eq 'x -VirusTotalA [entfernt]' -and (Hide-B3nSecret 'x -VirusTotalMaxLookups 5') -eq 'x -VirusTotalMaxLookups 5'
+    }
+    Assert-B3n 'Sysmon-Konfiguration: gueltiges XML, SHA256, alle von B3nHunt gelesenen Ereignistypen' {
+        $sx = [xml][IO.File]::ReadAllText((Join-Path $root 'config\sysmon.xml'))
+        $types = @($sx.Sysmon.EventFiltering.RuleGroup | ForEach-Object { $_.ChildNodes | Where-Object { $_.NodeType -eq 'Element' } | ForEach-Object { $_.LocalName } })
+        $sx.Sysmon.HashAlgorithms -match 'SHA256' -and
+        -not (@('ProcessCreate', 'NetworkConnect', 'CreateRemoteThread', 'ProcessAccess', 'FileCreate', 'RegistryEvent', 'FileCreateStreamHash', 'DnsQuery') | Where-Object { $types -notcontains $_ })
     }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and

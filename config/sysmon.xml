@@ -1,0 +1,122 @@
+<!--
+    sysmon.xml - schlanke Sysmon-Konfiguration fuer B3nHunt (tools\Install-Sysmon.ps1).
+
+    Protokolliert genau die Ereignisse, die B3nHunt auswertet: 1 Prozessstart, 3 Netzwerk, 8 Remote-Thread,
+    10 LSASS-Zugriff, 11 Datei angelegt, 13 Registry-Autostart, 15 Alternate Data Stream (MotW), 22 DNS.
+    Netzwerk/DNS/Dateien nur aus Benutzer-/Temp-Pfaden und von typischen Angreifer-Werkzeugen, damit das Protokoll
+    nicht in Stunden ueberlaeuft. Fuer breitere Ueberwachung eine eigene Konfiguration mit -ConfigFile verwenden.
+    Mehrere Bedingungen in einem Abschnitt sind ODER-verknuepft.
+-->
+<Sysmon schemaversion="4.50">
+  <HashAlgorithms>SHA256</HashAlgorithms>
+  <CheckRevocation>False</CheckRevocation>
+  <EventFiltering>
+
+    <!-- 1: alle Prozessstarts (Kernbeleg fuer "wurde ausgefuehrt?") -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessCreate onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- 3: Verbindungen von Programmen aus Benutzerpfaden und von Systemwerkzeugen, die Angreifer missbrauchen -->
+    <RuleGroup name="" groupRelation="or">
+      <NetworkConnect onmatch="include">
+        <Image condition="contains">\Users\</Image>
+        <Image condition="contains">\ProgramData\</Image>
+        <Image condition="contains">\Windows\Temp\</Image>
+        <Image condition="end with">\powershell.exe</Image>
+        <Image condition="end with">\pwsh.exe</Image>
+        <Image condition="end with">\mshta.exe</Image>
+        <Image condition="end with">\rundll32.exe</Image>
+        <Image condition="end with">\regsvr32.exe</Image>
+        <Image condition="end with">\certutil.exe</Image>
+        <Image condition="end with">\bitsadmin.exe</Image>
+        <Image condition="end with">\wscript.exe</Image>
+        <Image condition="end with">\cscript.exe</Image>
+        <Image condition="end with">\msiexec.exe</Image>
+        <Image condition="end with">\cmd.exe</Image>
+        <Image condition="end with">\curl.exe</Image>
+      </NetworkConnect>
+    </RuleGroup>
+
+    <!-- 8: Threads in fremden Prozessen (Code-Injektion) - selten, daher vollstaendig -->
+    <RuleGroup name="" groupRelation="or">
+      <CreateRemoteThread onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- 10: Zugriffe auf LSASS (Passwort-Diebstahl) -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <TargetImage condition="end with">\lsass.exe</TargetImage>
+      </ProcessAccess>
+    </RuleGroup>
+
+    <!-- 11: ausfuehrbare Dateien, Skripte, Verknuepfungen und Archive -->
+    <RuleGroup name="" groupRelation="or">
+      <FileCreate onmatch="include">
+        <TargetFilename condition="end with">.exe</TargetFilename>
+        <TargetFilename condition="end with">.dll</TargetFilename>
+        <TargetFilename condition="end with">.sys</TargetFilename>
+        <TargetFilename condition="end with">.scr</TargetFilename>
+        <TargetFilename condition="end with">.ps1</TargetFilename>
+        <TargetFilename condition="end with">.vbs</TargetFilename>
+        <TargetFilename condition="end with">.js</TargetFilename>
+        <TargetFilename condition="end with">.hta</TargetFilename>
+        <TargetFilename condition="end with">.bat</TargetFilename>
+        <TargetFilename condition="end with">.cmd</TargetFilename>
+        <TargetFilename condition="end with">.py</TargetFilename>
+        <TargetFilename condition="end with">.lnk</TargetFilename>
+        <TargetFilename condition="end with">.msi</TargetFilename>
+        <TargetFilename condition="end with">.iso</TargetFilename>
+        <TargetFilename condition="end with">.zip</TargetFilename>
+        <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+        <TargetFilename condition="contains">\Windows\System32\Tasks\</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+
+    <!-- 12/13/14: Autostart- und Abwehr-relevante Registry-Schluessel -->
+    <RuleGroup name="" groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <TargetObject condition="contains">\CurrentVersion\Run</TargetObject>
+        <TargetObject condition="contains">\Policies\Explorer\Run</TargetObject>
+        <TargetObject condition="contains">\Image File Execution Options\</TargetObject>
+        <TargetObject condition="contains">\SilentProcessExit\</TargetObject>
+        <TargetObject condition="contains">\Winlogon\</TargetObject>
+        <TargetObject condition="contains">\Active Setup\</TargetObject>
+        <TargetObject condition="contains">\InprocServer32</TargetObject>
+        <TargetObject condition="contains">\LocalServer32</TargetObject>
+        <TargetObject condition="contains">AppInit_DLLs</TargetObject>
+        <TargetObject condition="contains">UserInitMprLogonScript</TargetObject>
+        <TargetObject condition="contains">\Windows Defender\Exclusions</TargetObject>
+        <TargetObject condition="contains">\Office test\</TargetObject>
+        <TargetObject condition="end with">\ImagePath</TargetObject>
+        <TargetObject condition="end with">\ServiceDll</TargetObject>
+        <TargetObject condition="end with">\FailureCommand</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+
+    <!-- 15: Alternate Data Streams (Mark of the Web beim Download, versteckter Code) -->
+    <RuleGroup name="" groupRelation="or">
+      <FileCreateStreamHash onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- 22: DNS-Abfragen derselben Programme wie bei 3 -->
+    <RuleGroup name="" groupRelation="or">
+      <DnsQuery onmatch="include">
+        <Image condition="contains">\Users\</Image>
+        <Image condition="contains">\ProgramData\</Image>
+        <Image condition="contains">\Windows\Temp\</Image>
+        <Image condition="end with">\powershell.exe</Image>
+        <Image condition="end with">\pwsh.exe</Image>
+        <Image condition="end with">\mshta.exe</Image>
+        <Image condition="end with">\rundll32.exe</Image>
+        <Image condition="end with">\regsvr32.exe</Image>
+        <Image condition="end with">\certutil.exe</Image>
+        <Image condition="end with">\bitsadmin.exe</Image>
+        <Image condition="end with">\wscript.exe</Image>
+        <Image condition="end with">\cscript.exe</Image>
+        <Image condition="end with">\curl.exe</Image>
+      </DnsQuery>
+    </RuleGroup>
+
+  </EventFiltering>
+</Sysmon>

@@ -77,6 +77,18 @@ Mit `$RemediationMode = $true` bietet B3nHunt nach dem Bericht für jeden Fund a
 
 Sicherungen liegen in `Reports\Backup_<Zeit>` (remote: `%ProgramData%\B3nHunt\Backup_<Zeit>` auf dem Ziel). Laufende Prozesse beendet B3nHunt nicht; dafür steht ein Hinweis im Bericht. Bei Empfehlung **Neuaufsetzen** ersetzt eine Bereinigung das Neuaufsetzen nicht.
 
+## Sysmon installieren (optional, vorab)
+
+Sysmon protokolliert Prozessstarts mit Befehlszeile und Hash, Netzwerk, DNS, LSASS-Zugriffe und Autostart-Änderungen – die stärksten Belege, die B3nHunt auswerten kann. Es zeichnet nur **ab der Installation** auf, gehört also vorab auf alle Rechner, nicht erst nach dem Alarm.
+
+```powershell
+.\tools\Install-Sysmon.ps1                                   # lädt Sysmon von Sysinternals, prüft die Microsoft-Signatur
+.\tools\Install-Sysmon.ps1 -ConfigFile .\eigene.xml -LogSizeMB 1024
+.\tools\Install-Sysmon.ps1 -ZipPath .\Sysmon.zip             # offline
+```
+
+Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/13/15/22, die B3nHunt liest. Ist Sysmon schon installiert, wird nur die Konfiguration aktualisiert. Das Protokoll wird auf 256 MB vergrößert. Mit der Installation wird die Sysinternals-Lizenz akzeptiert. Auf einem Rechner, der gerade untersucht wird, **erst B3nHunt laufen lassen**: Die Installation hinterlässt selbst Dienst- und Registry-Spuren. Deinstallation: `Sysmon64.exe -u`.
+
 ## Allowlist
 
 `config\allowlist.json` enthält vertrauenswürdige Herausgeber (`trustedPublishers`, nur bei gültiger Signatur) und Einträge mit den Kriterien `check`, `name`, `pathRegex`, `commandLineRegex`, `titleRegex`, `signer`, `sha256` (alle angegebenen müssen zutreffen). Funde mit Bezug zur gemeldeten Datei werden nie ausgeblendet. Pfad-Einträge möglichst mit `signer` absichern.
