@@ -47,16 +47,34 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $isAdmin) { throw 'Administratorrechte erforderlich (PowerShell als Administrator starten).' }
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Nur fuer 64-Bit-Windows (wie B3nHunt).' }
 
+# Arbeitsordner nur fuer Administratoren/SYSTEM, mit diesen Rechten angelegt (keine Luecke zwischen Anlegen und ACL).
+# %TEMP% gehoert dem Benutzer: Ein nicht erhoehter Prozess desselben Kontos koennte dort die EXE zwischen
+# Signaturpruefung und Start austauschen und so mit Adminrechten Code ausfuehren.
+function New-B3nAdminOnlyDir {
+    param([string]$Path)
+    if (Test-Path -LiteralPath $Path) { throw "Arbeitsordner existiert bereits: $Path - Abbruch" }
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+    $null = [IO.Directory]::CreateDirectory($Path, $acl)
+}
+
 if (-not $ConfigFile) { $ConfigFile = Join-Path $PSScriptRoot '..\config\sysmon.xml' }
 if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { throw "Konfiguration nicht gefunden: $ConfigFile" }
-$ConfigFile = (Resolve-Path -LiteralPath $ConfigFile).Path
-try { $xml = [xml][IO.File]::ReadAllText($ConfigFile) } catch { throw "Konfiguration ist kein gueltiges XML: $ConfigFile - $($_.Exception.Message)" }
-if (-not $xml.Sysmon) { throw "Konfiguration enthaelt kein <Sysmon>-Element: $ConfigFile" }
+$ConfigSource = (Resolve-Path -LiteralPath $ConfigFile).Path
 
 $exeName = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Sysmon64a.exe' } else { 'Sysmon64.exe' }
-$work = Join-Path ([IO.Path]::GetTempPath()) ('b3nsysmon_' + [IO.Path]::GetRandomFileName())
-New-Item -ItemType Directory -Path $work | Out-Null
+$work = Join-Path $env:ProgramData ('B3nHunt_sysmon_' + [IO.Path]::GetRandomFileName())
+New-B3nAdminOnlyDir $work
 try {
+    # Konfiguration erst im geschuetzten Ordner pruefen und genau diese Kopie an Sysmon uebergeben.
+    $ConfigFile = Join-Path $work 'sysmon.xml'
+    Copy-Item -LiteralPath $ConfigSource -Destination $ConfigFile
+    try { $xml = [xml][IO.File]::ReadAllText($ConfigFile) } catch { throw "Konfiguration ist kein gueltiges XML: $ConfigSource - $($_.Exception.Message)" }
+    if (-not $xml.Sysmon) { throw "Konfiguration enthaelt kein <Sysmon>-Element: $ConfigSource" }
+
     $svc = Get-CimInstance Win32_Service -Filter "Name='Sysmon64' OR Name='Sysmon64a' OR Name='Sysmon'" | Select-Object -First 1
     if ($svc) {
         # Bereits installiert: nur Konfiguration aktualisieren, mit der installierten (ebenfalls geprueften) EXE.
@@ -88,7 +106,7 @@ try {
 
     $svc = Get-CimInstance Win32_Service -Filter "Name='Sysmon64' OR Name='Sysmon64a' OR Name='Sysmon'" | Select-Object -First 1
     if (-not $svc -or $svc.State -ne 'Running') { throw 'Sysmon-Dienst laeuft nach der Installation nicht.' }
-    Write-Host "Sysmon aktiv: Dienst $($svc.Name), Konfiguration $ConfigFile, Protokoll $LogSizeMB MB." -ForegroundColor Green
+    Write-Host "Sysmon aktiv: Dienst $($svc.Name), Konfiguration $ConfigSource, Protokoll $LogSizeMB MB." -ForegroundColor Green
     Write-Host 'Hinweis: Sysmon zeichnet ab jetzt auf - fruehere Ereignisse sind nicht enthalten.'
 }
 finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
