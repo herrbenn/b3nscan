@@ -659,15 +659,28 @@ function Get-B3nArgFileInfos {
     Liest Ereignisse im Zeitfenster. Gibt rohe EventLogRecords zurueck; "keine Treffer" ist kein Fehler.
     Ist das Log nicht vorhanden, wird $null geliefert (Aufrufer setzt NotAvailable).
 #>
+function Get-B3nEventXPath {
+    param([int[]]$Id, [Parameter(Mandatory)][string]$DataXPath, [switch]$AllTime)
+    $sys = @('(' + (@($Id | ForEach-Object { "EventID=$_" }) -join ' or ') + ')')
+    if (-not $AllTime) {
+        $fmt = 'yyyy-MM-ddTHH:mm:ss.fffZ'
+        $sys += "TimeCreated[@SystemTime>='$(([datetime]$script:B3nCfg.WindowStartUtc).ToString($fmt))' and @SystemTime<='$(([datetime]$script:B3nCfg.WindowEndUtc).ToString($fmt))']"
+    }
+    "*[System[$($sys -join ' and ')] and EventData[$DataXPath]]"
+}
+
 function Get-B3nEvents {
-    param([Parameter(Mandatory)][string]$LogName, [int[]]$Id, [string]$ProviderName, [switch]$AllTime, [int]$Max = $script:B3nCfg.MaxEventsPerQuery)
+    param([Parameter(Mandatory)][string]$LogName, [int[]]$Id, [string]$ProviderName, [switch]$AllTime, [int]$Max = $script:B3nCfg.MaxEventsPerQuery, [string]$DataXPath)
     try { $null = Get-WinEvent -ListLog $LogName -ErrorAction Stop } catch { return $null }
     $filter = @{ LogName = $LogName }
     if ($Id) { $filter.Id = $Id }
     if ($ProviderName) { $filter.ProviderName = $ProviderName }
     if (-not $AllTime) { $filter.StartTime = $script:B3nCfg.WindowStartUtc; $filter.EndTime = $script:B3nCfg.WindowEndUtc }
+    $get = @{ FilterHashtable = $filter }
+    # Mit DataXPath filtert schon das Ereignisprotokoll nach EventData-Feldern (z. B. LogonType), statt Tausende Ereignisse zu holen.
+    if ($DataXPath) { $get = @{ LogName = $LogName; FilterXPath = (Get-B3nEventXPath -Id $Id -DataXPath $DataXPath -AllTime:$AllTime) } }
     try {
-        $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)
+        $events = @(Get-WinEvent @get -MaxEvents $Max -ErrorAction Stop)
         if ($events.Count -ge $Max) { Add-B3nCheckNote "$LogName : Obergrenze von $Max Ereignissen erreicht - Ergebnis unvollstaendig" }
         return , $events
     }

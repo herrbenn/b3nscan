@@ -93,7 +93,14 @@ $script:B3nFlagRules = @{
     UserDeleted                   = @(10, 'Benutzerkonto geloescht')
     AdminGroupAdd                 = @(50, 'Konto zu einer Administratorgruppe hinzugefuegt')
     GroupAdd                      = @(10, 'Konto zu einer Gruppe hinzugefuegt')
-    LogCleared                    = @(60, 'Ereignisprotokoll wurde geloescht (Anti-Forensik)')
+    RdpLogon                      = @(10, 'RDP-Anmeldung')
+    NetworkLogon                  = @(0, 'Netzwerk-Anmeldung')
+    NetworkLogonLocalAccount      = @(20, 'Netzwerk-Anmeldung mit lokalem Konto (typisch fuer Lateral Movement mit gestohlenem Hash)')
+    LogonFromPublicIp             = @(30, 'Erfolgreiche Anmeldung von einer oeffentlichen IP-Adresse (Zugang aus dem Internet)')
+    FailedLogonsFromPublicIp      = @(15, 'Fehlversuche kommen aus dem Internet (Anmeldedienst ist von aussen erreichbar)')
+    LogonBruteForce               = @(25, 'Viele fehlgeschlagene Anmeldungen von einer Quelle (Brute Force/Password Spraying)')
+    LogonAfterBruteForce          = @(60, 'Erfolgreiche Anmeldung von einer Quelle, die vorher massenhaft Kennwoerter durchprobiert hat')
+    LogCleared                    = @(60,'Ereignisprotokoll wurde geloescht (Anti-Forensik)')
     LogClearedApp                 = @(20, 'Anwendungsprotokoll wurde geloescht')
     HostsPathRedirected           = @(50, 'Pfad der hosts-Datei umgeleitet')
     HostsEntry                    = @(10, 'Eintrag in der hosts-Datei')
@@ -145,7 +152,7 @@ $script:B3nCompromiseFlags = @(
     'LogCleared', 'IFEOAccessibility', 'WDigestEnabled', 'AdminGroupAdd', 'NewLocalUser', 'LocalUserDollar', 'TaskHiddenNoSD', 'TaskNoXml',
     'DefenderDisabledByPolicy', 'DefenderRtpOffEvent', 'DefenderExclusionAddedEvent', 'TamperBlockedEvent', 'WmiCommandLineConsumer', 'WmiScriptConsumer',
     'ComHijackShadowsHKLM', 'SilentProcessExitMonitor', 'WinlogonShellModified', 'WinlogonUserinitModified', 'OfficeTestKey', 'HostsSecurityDomain',
-    'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal')
+    'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal', 'LogonAfterBruteForce')
 $script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct', '.py', '.pyw')
 
 # ------------------------------------------------------------------------------------------- Allowlist

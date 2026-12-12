@@ -108,6 +108,7 @@ Die Analyse ergänzt: `Id, Score, Severity, Reasons[{Points,Text}], TargetMatch 
 | 1 | Laufende Prozesse | `Win32_Process` (Pfad, Befehlszeile, Eltern, Signatur) + `Get-NetTCPConnection` |
 | 1 | Defender-Zustand | `Get-MpComputerStatus`, `Get-MpPreference` (Ausnahmen!), Richtlinien, Events 5001/5007/5010/5012/5013 |
 | 1 | Konten | `Get-LocalUser`, lokale Administratoren; Security 4720/4722/4726/4728/4732/4756 |
+| 1 | Anmeldungen | Security 4624/4625, nur Typ 3 (Netzwerk) und 10 (RDP), schon im Protokoll per XPath gefiltert; zusammengefasst je Konto/Quelle/Typ. Merkmale: öffentliche Quell-IP, lokales Konto per Netzwerk (Pass-the-Hash), ≥ 10 Fehlversuche je Quelle (Brute Force), Erfolg nach Brute Force (Kritisch) |
 | 1 | Log gelöscht | Security 1102, System 104 |
 | 2 | Firewall / UAC / WDigest | `Get-NetFirewallProfile`, `Policies\System` (EnableLUA, ConsentPromptBehaviorAdmin, LocalAccountTokenFilterPolicy), `WDigest\UseLogonCredential` |
 | 2 | hosts / Proxy / DNS | `hosts` (+ `DataBasePath`), `Internet Settings` je Benutzer, `WinHttpSettings`, statische `NameServer` |

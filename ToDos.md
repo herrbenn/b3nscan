@@ -3,6 +3,7 @@
 Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Erledigt (2026-12)
+- [x] Anmeldeereignisse (2026-12-12): Security 4624/4625, nur Netzwerk- (3) und RDP-Anmeldungen (10), schon im Protokoll per XPath gefiltert und je Konto/Quelle/Typ zusammengefasst. Merkmale: RDP (10), öffentliche Quell-IP (30), lokales Konto per Netzwerk (20, Pass-the-Hash), ≥ 10 Fehlversuche je Quelle (25, Brute Force; aus dem Internet +15), Erfolg nach Brute Force (60, Kompromittierung). Selftest mit synthetischen Ereignissen; XPath-Filter gegen das echte Ereignisprotokoll geprüft. Offen: Lauf mit Adminrechten auf einem echten Rechner (Rauschen bei Typ 3 in Domänen prüfen).
 - [x] Erstes GitHub-Release v1.0.0 (2026-12-11) mit Grund- und YARA-Paket samt `.sha256`; Installation per `Install-B3nHunt.ps1 -WithYara` aus dem Release getestet.
 - [x] Lehren aus KT14WKS03 (übersehene Python-Loader-Infektion): `UnknownError` ohne Zertifikat gilt als nicht signiert (.bat/.py), `.py`/`.pyw` sind Skripte, Interpreter mit Profil-Skript im Autostart ist ein starkes Merkmal, mitgebrachte Interpreter-Kopie im Profil (+35), neues Muster `DefenderExclusionLoader`, kritischer Autostart führt zu „Neuaufsetzen“, `Recent\*.lnk` ist keine Doppelendung, gelöschte Anwendungsprotokolle nur noch `LogClearedApp` (20, keine Kompromittierung), doppelt vergebenes Sideload-Flag entfernt. Regressionstests im Selftest.
 - [x] Dateisystem-Sweep: `.py/.pyw/.bat/.cmd/.ps1/.vbs/.hta` im Zeitfenster unter `C:\Users\` auch außerhalb der Ablageorte (`.js` bewusst nicht). Auf einem sauberen Rechner noch auf Rauschen prüfen.
@@ -34,6 +35,10 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
   - Einschätzung: braucht `OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` auf fremde Prozesse. Genau dieses Muster werten EDRs als Credential-Theft-/Injection-Vorstufe (ASR-Regeln, Trend „Fileless“) – hohes Risiko, dass B3nHunt selbst blockiert wird. Empfehlung: nicht einbauen, bei Verdacht pe-sieve/hollows_hunter separat einsetzen.
 
+- [ ] **YARA auch bei Remote-Lauf und Offline-Neuanalyse:** Bisher nur lokal (`B3nHunt.ps1`, `-not $isRemote -and -not $FromCollection`). Ein Remote-Lauf prüft dadurch schwächer, ohne dass es auffällt. Kleinste Lösung: Kandidatendateien über `\\ziel\C$\…` lokal scannen. Mindestens die Lücke in „Abdeckung und Grenzen“ ausweisen.
+- [ ] **Mehrere Rechner in einem Lauf:** `$ComputerName` als Liste, dazu eine Übersicht (Rechner → Urteil → Bericht). Damit schließt sich der Kreis „analysieren → IOCs exportieren → Netz absuchen“.
+- [ ] Anmeldungen ergänzen: TerminalServices 1149/21/25 (RDP-Spuren, auch wenn die Security-Überwachung aus ist), Anmeldungen in den Angriffsablauf als Stufe „Zugang“ aufnehmen.
+
 ## Berichtsqualität (Ideen, nach Nutzen sortiert)
 1. [x] **Infektionskette statt Fundliste:** Funde zu einem Angriffsablauf verknüpfen (Auslöser → Download → Loader → Autostart → Defender-Ausnahme), mit Pfeilen und Zeitstempeln. KT14WKS03 bestand aus vier einzelnen Funden, die erst zusammen die Geschichte ergaben. Technisch: Verknüpfung über gemeinsame Pfade/Hashes/Argumentdateien, die `Analyze.ps1` schon kennt. Umgesetzt (2026-12-11): Abschnitt „Angriffsablauf“, Verknüpfung über gemeinsame Dateien/Hashes/Dateinamen.
 2. [x] **Management-Zusammenfassung oben:** drei Sätze Klartext („Rechner ist sehr wahrscheinlich kompromittiert, weil …“), danach die „Top 5 Funde“ und die nächsten Schritte als Checkliste (isolieren, Passwörter, Beweise sichern). Der Technikteil bleibt darunter. Umgesetzt (2026-12-11): „Auf einen Blick“.
@@ -50,8 +55,13 @@ Offene Punkte und Ideen. Beiträge willkommen.
 13. [ ] **Berichtsqualität testen:** Selftest-Prüfung, dass jeder Fund eine Begründung, einen Titel, eine Technik-ID und eine Empfehlung hat (verhindert leere oder unverständliche Karten bei neuen Mustern).
 
 ## Qualität
+- [ ] **Ausgefallene Quellen sichtbar machen:** In `lib/` gibt es 24 leere `catch { }` und rund 22-mal `SilentlyContinue`. Fällt eine Quelle aus (Rechte, beschädigtes Protokoll), wirkt der Bericht trügerisch sauber. Je Sammelmodul zählen, was nicht lesbar war, und das in „Abdeckung und Grenzen“ zeigen. Vorher jede Stelle einzeln ansehen, manche sind gewollt.
+- [ ] **Laufprotokoll zum Bericht:** `Start-Transcript` neben dem JSON. Hilft bei der Fehlersuche auf fremden Rechnern und passt zur Chain of Custody.
 - [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
 
 ## Betrieb
+- [ ] **Exit-Code nach Urteil:** 0 = unauffällig, 2 = vertiefte Analyse, 3 = neu aufsetzen (1 bleibt Fehler). Damit können RMM, geplante Aufgaben und Sammelskripte das Ergebnis auswerten, ohne das JSON zu lesen.
+- [ ] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte:** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\B3nHunt.ps1 -ComputerName PC01 -AlertTime '…'`. Wichtig, weil der Installer bei Updates das Skript überschreibt und angepasste Variablen verloren gehen.
+- [ ] **VirusTotal-Schlüssel nicht im Klartext im Skript:** zusätzlich `$env:B3N_VT_KEY` als Quelle zulassen, damit der Schlüssel nicht mit Kopien des Skripts weitergegeben wird.
 - [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
 - [ ] Optional signierte Release-Version.

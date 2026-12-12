@@ -72,6 +72,7 @@ function Invoke-B3nCollection {
             @{ Area = 'C'; Name = 'Prozesse und Netzwerkverbindungen'; Script = { Get-B3nProcesses } }
             @{ Area = 'C'; Name = 'Geladene DLLs aus Benutzerpfaden (Sideloading)'; Script = { Get-B3nLoadedModules } }
             @{ Area = 'C'; Name = 'Benutzer, Gruppen, Log-Loeschung'; Script = { Get-B3nAccountChanges } }
+            @{ Area = 'C'; Name = 'Netzwerk-/RDP-Anmeldungen und Fehlversuche (4624/4625)'; Script = { Get-B3nLogonEvents } }
             @{ Area = 'C'; Name = 'Hosts, Proxy, DNS'; Script = { Get-B3nNetworkConfig } }
             @{ Area = 'C'; Name = 'Defender, Firewall, UAC, WDigest'; Script = { Get-B3nSecurityConfig } }
             @{ Area = 'C'; Name = 'Persistenz-Ereignisse (7045/4697/4698/106/5861/BITS)'; Script = { Get-B3nPersistenceEvents } }

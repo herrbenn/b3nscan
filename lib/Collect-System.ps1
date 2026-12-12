@@ -7,9 +7,9 @@
 
 # Ereignisse lesen, ohne dass ein einzelnes unlesbares Protokoll den ganzen Check abbricht.
 function Read-B3nEventSet {
-    param([string]$LogName, [int[]]$Id, [switch]$AllTime)
+    param([string]$LogName, [int[]]$Id, [switch]$AllTime, [string]$DataXPath)
     $ev = $null
-    try { $ev = Get-B3nEvents -LogName $LogName -Id $Id -AllTime:$AllTime }
+    try { $ev = Get-B3nEvents -LogName $LogName -Id $Id -AllTime:$AllTime -DataXPath $DataXPath }
     catch { Add-B3nCheckNote "$LogName : $($_.Exception.Message)"; return @() }
     if ($null -eq $ev) { Add-B3nCheckNote "$LogName nicht vorhanden oder nicht lesbar"; return @() }
     return @($ev)
@@ -317,6 +317,79 @@ function Get-B3nAccountChanges {
             New-B3nArtifact -Check "Event$($spec.Id)" -Category System -Title "Ereignisprotokoll geloescht: $cleared" -Name $cleared `
                 -Time $x.TimeUtc -TimeKind 'Protokoll geloescht' -User $user -Location "$($spec.Log)/$($spec.Id)" -Flags $flag
         }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Anmeldungen (4624/4625)
+
+$script:B3nBruteForceMin = 10   # Fehlversuche je Quelladresse, ab denen von Brute Force/Password Spraying ausgegangen wird
+
+# Oeffentliche Adresse = weder privat, Loopback, Link-Local noch CGNAT (100.64/10, z. B. Tailscale).
+function Test-B3nPublicIp {
+    param([string]$Ip)
+    $a = $null
+    if (-not [Net.IPAddress]::TryParse(([string]$Ip).Trim(), [ref]$a)) { return $false }
+    if ($a.IsIPv4MappedToIPv6) { $a = $a.MapToIPv4() }
+    $b = $a.GetAddressBytes()
+    if ($a.AddressFamily -eq 'InterNetwork') {
+        return -not ($b[0] -in 0, 10, 127 -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168) -or
+            ($b[0] -eq 169 -and $b[1] -eq 254) -or ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127) -or $b[0] -ge 224)
+    }
+    return -not ([Net.IPAddress]::IsLoopback($a) -or $a.IsIPv6LinkLocal -or $a.IsIPv6SiteLocal -or ($b[0] -band 0xFE) -eq 0xFC -or $a.IsIPv6Multicast -or $a.Equals([Net.IPAddress]::IPv6None))
+}
+
+function Get-B3nLogonEvents {
+    # Nur Netzwerk- (3) und RDP-Anmeldungen (10); lokale, Dienst- und Entsperr-Anmeldungen sind fuer "Wie kam der Angreifer rein?" Rauschen.
+    $records = foreach ($e in Read-B3nEventSet -LogName 'Security' -Id 4624, 4625 -DataXPath "Data[@Name='LogonType']='3' or Data[@Name='LogonType']='10'") { ConvertFrom-B3nEvent $e }
+    ConvertTo-B3nLogonArtifacts -Records @($records) -ComputerName $env:COMPUTERNAME
+}
+
+# Fasst Anmeldungen je Konto/Quelle/Typ und Fehlversuche je Quelle zusammen (ein Fund statt Tausender Ereignisse).
+function ConvertTo-B3nLogonArtifacts {
+    param([object[]]$Records, [string]$ComputerName)
+    $ok = @{}; $fail = @{}
+    foreach ($x in $Records) {
+        if (-not $x) { continue }
+        $d = $x.Data
+        $ip = ([string]$d['IpAddress']).Trim()
+        $user = [string]$d['TargetUserName']
+        if ($ip -in '', '-', '127.0.0.1', '::1' -or $user.EndsWith('$') -or $user -eq 'ANONYMOUS LOGON') { continue }
+        $acct = "$($d['TargetDomainName'])\$user".TrimStart('\')
+        $type = [int]$d['LogonType']
+        $key = if ($x.Id -eq 4625) { $ip } else { "$acct|$ip|$type" }
+        $set = if ($x.Id -eq 4625) { $fail } else { $ok }
+        if (-not $set.ContainsKey($key)) {
+            $set[$key] = @{ Ip = $ip; Acct = $acct; Domain = [string]$d['TargetDomainName']; Type = $type; Count = 0; First = $x.TimeUtc; Last = $x.TimeUtc
+                Users = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase); Auth = [string]$d['AuthenticationPackageName']; Ws = [string]$d['WorkstationName'] }
+        }
+        $s = $set[$key]
+        $s.Count++
+        if ($x.TimeUtc -lt $s.First) { $s.First = $x.TimeUtc }
+        if ($x.TimeUtc -gt $s.Last) { $s.Last = $x.TimeUtc }
+        $null = $s.Users.Add($acct)
+    }
+
+    foreach ($s in $fail.Values) {
+        if ($s.Count -lt $script:B3nBruteForceMin) { continue }
+        $flags = @('LogonBruteForce')
+        if (Test-B3nPublicIp $s.Ip) { $flags += 'FailedLogonsFromPublicIp' }
+        $users = @($s.Users | Sort-Object | Select-Object -First 10)
+        New-B3nArtifact -Check 'Event4625' -Category System -Title "Fehlgeschlagene Anmeldungen von $($s.Ip): $($s.Count)x ($(@($s.Users).Count) Konto/Konten)" -Name $s.Ip `
+            -Time $s.Last -TimeKind 'Letzter Fehlversuch' -ExtraTimes @(New-B3nTime $s.First 'Erster Fehlversuch') -Location 'Security/4625' -Flags $flags `
+            -Details @{ Quelle = $s.Ip; Fehlversuche = $s.Count; Konten = ($users -join ', '); Arbeitsstation = $s.Ws }
+    }
+    foreach ($s in $ok.Values) {
+        $flags = @()
+        $kind = if ($s.Type -eq 10) { 'RDP-Anmeldung' } else { 'Netzwerk-Anmeldung' }
+        if ($s.Type -eq 10) { $flags += 'RdpLogon' } else { $flags += 'NetworkLogon' }
+        if (Test-B3nPublicIp $s.Ip) { $flags += 'LogonFromPublicIp' }
+        # Lokales Konto per Netzwerk (NTLM) ist typisch fuer Lateral Movement mit gestohlenem Hash.
+        if ($s.Type -eq 3 -and $ComputerName -and $s.Domain -eq $ComputerName) { $flags += 'NetworkLogonLocalAccount' }
+        $bf = $fail[$s.Ip]
+        if ($bf -and $bf.Count -ge $script:B3nBruteForceMin -and $s.Last -ge $bf.First) { $flags += 'LogonAfterBruteForce' }
+        New-B3nArtifact -Check 'Event4624' -Category System -Title "$($kind): $($s.Acct) von $($s.Ip) ($($s.Count)x)" -Name $s.Acct `
+            -Time $s.Last -TimeKind "Letzte $kind" -ExtraTimes @(New-B3nTime $s.First "Erste $kind") -User $s.Acct -Location 'Security/4624' -Flags $flags `
+            -Details @{ Quelle = $s.Ip; Anmeldetyp = $s.Type; Anzahl = $s.Count; Authentifizierung = $s.Auth; Arbeitsstation = $s.Ws }
     }
 }
 
