@@ -117,6 +117,17 @@ function Invoke-B3nCheck {
 
 # ------------------------------------------------------------------------------------------- Artefakt
 
+# Eigene Laeufe sind kein Befund - sonst traefe z. B. "-TargetFileName rechnung.pdf.exe" im eigenen Aufruf die gemeldete Datei.
+# shortcut: erkannt am Skriptnamen; Malware namens B3nHunt.ps1 bliebe in Prozess-/History-Funden unsichtbar - bei Bedarf Hash des Skripts pruefen.
+function Test-B3nSelfCommand { param([string]$CommandLine) return [bool]($CommandLine -match '(?i)(^|[\s"''\\/&])B3nHunt\.ps1\b') }
+
+# -VirusTotalApiKey (auch abgekuerzt bis -VirusTotalA) samt Wert schwaerzen.
+function Hide-B3nSecret {
+    param([string]$Value)
+    if (-not $Value) { return $Value }
+    return [regex]::Replace($Value, '(?i)(-VirusTotalA\w*[\s:=]+)(''[^'']*''|"[^"]*"|\S+)', '$1[entfernt]')
+}
+
 function New-B3nArtifact {
     param(
         [Parameter(Mandatory)][string]$Check,
@@ -140,6 +151,8 @@ function New-B3nArtifact {
         [hashtable]$Details = @{},
         $Remediation
     )
+    # VirusTotal-Schluessel aus mitgesammelten Befehlszeilen (eigener Aufruf, History, Transkripte) nie in den Bericht.
+    $Text = Hide-B3nSecret $Text; $CommandLine = Hide-B3nSecret $CommandLine
     if ($Text -and $Text.Length -gt 4000) { $Text = $Text.Substring(0, 4000) + ' [gekuerzt]' }
     if ($CommandLine -and $CommandLine.Length -gt 4000) { $CommandLine = $CommandLine.Substring(0, 4000) + ' [gekuerzt]' }
     [pscustomobject]@{

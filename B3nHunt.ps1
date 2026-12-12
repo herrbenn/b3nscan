@@ -44,7 +44,8 @@ param(
     # Offline-Neuanalyse: Pfad zu einer gespeicherten *.clixml. Dann wird NICHTS gesammelt, kein YARA, keine Bereinigung; Adminrechte nicht noetig.
     [string]$FromCollection = '',
 
-    # VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = keine Abfrage.
+    # VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = $env:B3N_VT_KEY, sonst keine Abfrage.
+    # Schluessel besser per Umgebungsvariable als per Parameter (Befehlszeilen landen in Protokollen).
     [string]$VirusTotalApiKey = '',
     [int]$VirusTotalMaxLookups = 25,
     $VirusTotalPublicApi = $true,     # Public API: max. 4 Abfragen/Minute -> 15 s Pause zwischen Abfragen
@@ -99,6 +100,8 @@ $SaveCollection = ConvertTo-B3nSwitch $SaveCollection 'SaveCollection'
 $VirusTotalPublicApi = ConvertTo-B3nSwitch $VirusTotalPublicApi 'VirusTotalPublicApi'
 $AllowVssCopy = ConvertTo-B3nSwitch $AllowVssCopy 'AllowVssCopy'
 $RemediationMode = ConvertTo-B3nSwitch $RemediationMode 'RemediationMode'
+# VirusTotal-Schluessel bevorzugt aus der Umgebung: als Parameter stuende er in Prozesslisten, 4688-Protokollen und der PS-History.
+if (-not $VirusTotalApiKey -and $env:B3N_VT_KEY) { $VirusTotalApiKey = $env:B3N_VT_KEY }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot 'Reports' }
 if (-not $AllowlistFile) { $AllowlistFile = Join-Path $PSScriptRoot 'config\allowlist.json' }
 

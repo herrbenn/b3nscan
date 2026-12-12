@@ -420,6 +420,13 @@ try {
         $arts.Count -eq 6 -and $tun.Severity -eq 'Kritisch' -and @($tun.Flags) -contains 'RdpLogonViaLoopback' -and @($dol.Flags) -contains 'LocalUserDollar' -and $bf.Severity -eq 'Verdaechtig' -and $hit.Severity -eq 'Kritisch' -and @($hit.Flags) -contains 'LogonAfterBruteForce' -and
         $lan.Severity -eq 'Info' -and @($loc.Flags) -contains 'NetworkLogonLocalAccount' -and $loc.Severity -eq 'Info'
     }
+    Assert-B3n 'Eigener Aufruf wird ausgeblendet, VT-Schluessel geschwaerzt' {
+        $own = 'powershell.exe -File "C:\Program Files\B3nHunt\B3nHunt.ps1" -TargetFileName rechnung.pdf.exe -VirusTotalApiKey abc123'
+        (Test-B3nSelfCommand $own) -and (Test-B3nSelfCommand '.\B3nHunt.ps1 -AlertTime x') -and -not (Test-B3nSelfCommand 'powershell -File C:\x\NotB3nHunt.ps1') -and
+        -not (Test-B3nKeepProcess 'C:\Users\bob\AppData\x.exe' $own '') -and
+        (Hide-B3nSecret $own) -notmatch 'abc123' -and (Hide-B3nSecret "x -VirusTotalA 'k e y'") -eq 'x -VirusTotalA [entfernt]' -and
+        (New-B3nArtifact -Check T -Category Execution -CommandLine $own).CommandLine -notmatch 'abc123' -and (Hide-B3nSecret 'x -VirusTotalMaxLookups 5') -eq 'x -VirusTotalMaxLookups 5'
+    }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and
         $null -eq (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\Vendor\x.exe') -and (Get-B3nDropZone 'C:\Users\bob\Downloads\setup.exe') -eq 'Staging'
