@@ -77,6 +77,8 @@ The installer checks every download against its SHA256 and stops if they differ.
 
 Without any target, B3nHunt runs a general compromise assessment of the last 7 days.
 
+Exit code (for RMM, scheduled tasks, wrapper scripts): `0` nothing notable, `2` further analysis needed, `3` rebuild the machine, `1` error.
+
 ## Cleanup (optional)
 
 With `$RemediationMode = $true`, B3nHunt offers a matching action after the report for every finding at or above `$RemediationMinSeverity`. **Each action has to be confirmed separately with `j`** ("ja" = yes); Enter means no. A backup is made first:

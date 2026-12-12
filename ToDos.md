@@ -3,7 +3,7 @@
 Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Erledigt (2026-12)
-- [x] Anmeldeereignisse (2026-12-12): Security 4624/4625, nur Netzwerk- (3) und RDP-Anmeldungen (10), schon im Protokoll per XPath gefiltert und je Konto/Quelle/Typ zusammengefasst. Merkmale: RDP (10), öffentliche Quell-IP (30), lokales Konto per Netzwerk (20, Pass-the-Hash), ≥ 10 Fehlversuche je Quelle (25, Brute Force; aus dem Internet +15), Erfolg nach Brute Force (60, Kompromittierung). Selftest mit synthetischen Ereignissen; XPath-Filter gegen das echte Ereignisprotokoll geprüft. Offen: Lauf mit Adminrechten auf einem echten Rechner (Rauschen bei Typ 3 in Domänen prüfen).
+- [x] Anmeldeereignisse (2026-12-12): Security 4624/4625, nur Netzwerk- (3) und RDP-Anmeldungen (10), schon im Protokoll per XPath gefiltert und je Konto/Quelle/Typ zusammengefasst. Merkmale: RDP (10), öffentliche Quell-IP (30), lokales Konto per Netzwerk (20, Pass-the-Hash), ≥ 10 Fehlversuche je Quelle (25, Brute Force; aus dem Internet +15), Erfolg nach Brute Force (60, Kompromittierung), RDP über Loopback/Tunnel (40), lokales Konto mit `$` wird nicht als Computerkonto verworfen. Selftest mit synthetischen Ereignissen; XPath-Filter gegen das echte Ereignisprotokoll geprüft. Offen: Lauf mit Adminrechten auf einem echten Rechner (Rauschen bei Typ 3 in Domänen prüfen).
 - [x] Erstes GitHub-Release v1.0.0 (2026-12-11) mit Grund- und YARA-Paket samt `.sha256`; Installation per `Install-B3nHunt.ps1 -WithYara` aus dem Release getestet.
 - [x] Lehren aus KT14WKS03 (übersehene Python-Loader-Infektion): `UnknownError` ohne Zertifikat gilt als nicht signiert (.bat/.py), `.py`/`.pyw` sind Skripte, Interpreter mit Profil-Skript im Autostart ist ein starkes Merkmal, mitgebrachte Interpreter-Kopie im Profil (+35), neues Muster `DefenderExclusionLoader`, kritischer Autostart führt zu „Neuaufsetzen“, `Recent\*.lnk` ist keine Doppelendung, gelöschte Anwendungsprotokolle nur noch `LogClearedApp` (20, keine Kompromittierung), doppelt vergebenes Sideload-Flag entfernt. Regressionstests im Selftest.
 - [x] Dateisystem-Sweep: `.py/.pyw/.bat/.cmd/.ps1/.vbs/.hta` im Zeitfenster unter `C:\Users\` auch außerhalb der Ablageorte (`.js` bewusst nicht). Auf einem sauberen Rechner noch auf Rauschen prüfen.
@@ -60,7 +60,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
 
 ## Betrieb
-- [ ] **Exit-Code nach Urteil:** 0 = unauffällig, 2 = vertiefte Analyse, 3 = neu aufsetzen (1 bleibt Fehler). Damit können RMM, geplante Aufgaben und Sammelskripte das Ergebnis auswerten, ohne das JSON zu lesen.
+- [x] **Exit-Code nach Urteil (2026-12-12):** 0 = unauffällig, 2 = vertiefte Analyse, 3 = neu aufsetzen (1 bleibt Fehler). Damit können RMM, geplante Aufgaben und Sammelskripte das Ergebnis auswerten, ohne das JSON zu lesen. Per Offline-Neuanalyse geprüft (0 und 3).
 - [ ] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte:** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\B3nHunt.ps1 -ComputerName PC01 -AlertTime '…'`. Wichtig, weil der Installer bei Updates das Skript überschreibt und angepasste Variablen verloren gehen.
 - [ ] **VirusTotal-Schlüssel nicht im Klartext im Skript:** zusätzlich `$env:B3N_VT_KEY` als Quelle zulassen, damit der Schlüssel nicht mit Kopien des Skripts weitergegeben wird.
 - [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).

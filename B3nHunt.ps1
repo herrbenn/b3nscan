@@ -230,3 +230,5 @@ catch {
 finally {
     if ($session) { Remove-PSSession -Session $session }
 }
+# Exit-Code fuer RMM, geplante Aufgaben und Sammelskripte: 0 = unauffaellig, 2 = Vertiefte Analyse, 3 = Neuaufsetzen (1 = Fehler, s. o.).
+exit $(switch ($analysis.Verdict.Recommendation.Level) { 'Neuaufsetzen' { 3 } 'Vertiefte Analyse' { 2 } default { 0 } })

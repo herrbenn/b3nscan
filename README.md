@@ -55,6 +55,8 @@ Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertieft
 
 Ohne jede Zielangabe läuft eine allgemeine Kompromittierungsprüfung der letzten 7 Tage.
 
+Exit-Code (für RMM, geplante Aufgaben, Sammelskripte): `0` unauffällig, `2` Vertiefte Analyse, `3` Neuaufsetzen, `1` Fehler.
+
 ## Bereinigung (optional)
 
 Mit `$RemediationMode = $true` bietet B3nHunt nach dem Bericht für jeden Fund ab `$RemediationMinSeverity` eine passende Aktion an. **Jede Aktion wird einzeln mit `j` bestätigt**; Enter bedeutet Nein. Vorher wird gesichert:
