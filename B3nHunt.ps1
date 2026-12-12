@@ -166,6 +166,7 @@ foreach ($name in $collectorLibs + @('Analyze', 'Report', 'Remediate')) {
     if (-not (Test-Path -LiteralPath $file)) { Stop-B3nWithError "Modul fehlt: $file" }
     . $file
 }
+$script:B3nSecrets = @($VirusTotalApiKey)   # nur lokal: wird in allen Funden geschwaerzt, nie zum Zielrechner uebertragen
 
 # ------------------------------------------------------------------------------- Ablauf: Sammeln -> Analysieren -> Berichten -> (Bereinigen)
 

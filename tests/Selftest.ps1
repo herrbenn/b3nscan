@@ -420,12 +420,20 @@ try {
         $arts.Count -eq 6 -and $tun.Severity -eq 'Kritisch' -and @($tun.Flags) -contains 'RdpLogonViaLoopback' -and @($dol.Flags) -contains 'LocalUserDollar' -and $bf.Severity -eq 'Verdaechtig' -and $hit.Severity -eq 'Kritisch' -and @($hit.Flags) -contains 'LogonAfterBruteForce' -and
         $lan.Severity -eq 'Info' -and @($loc.Flags) -contains 'NetworkLogonLocalAccount' -and $loc.Severity -eq 'Info'
     }
-    Assert-B3n 'Eigener Aufruf wird ausgeblendet, VT-Schluessel geschwaerzt' {
+    Assert-B3n 'Eigener Aufruf: kein Dateibezug, aber nicht verworfen; VT-Schluessel geschwaerzt' {
         $own = 'powershell.exe -File "C:\Program Files\B3nHunt\B3nHunt.ps1" -TargetFileName rechnung.pdf.exe -VirusTotalApiKey abc123'
+        $other = 'powershell.exe -File C:\x\run.ps1 -TargetFileName rechnung.pdf.exe'
+        $t = [pscustomobject]@{ Defined = $true; Paths = @(); Names = @('rechnung.pdf.exe'); Sha256 = @(); Sha1 = @() }
+        $aOwn = New-B3nArtifact -Check T -Category Execution -CommandLine $own -Details @{ ParentCommandLine = "x -VirusTotalApiKey abc123" }
+        $aOther = New-B3nArtifact -Check T -Category Execution -CommandLine $other
+        $script:B3nSecrets = @('geheimer-schluessel-123')
+        $lit = Hide-B3nSecret 'Key geheimer-schluessel-123 im Text'
+        $script:B3nSecrets = @()
         (Test-B3nSelfCommand $own) -and (Test-B3nSelfCommand '.\B3nHunt.ps1 -AlertTime x') -and -not (Test-B3nSelfCommand 'powershell -File C:\x\NotB3nHunt.ps1') -and
-        -not (Test-B3nKeepProcess 'C:\Users\bob\AppData\x.exe' $own '') -and
-        (Hide-B3nSecret $own) -notmatch 'abc123' -and (Hide-B3nSecret "x -VirusTotalA 'k e y'") -eq 'x -VirusTotalA [entfernt]' -and
-        (New-B3nArtifact -Check T -Category Execution -CommandLine $own).CommandLine -notmatch 'abc123' -and (Hide-B3nSecret 'x -VirusTotalMaxLookups 5') -eq 'x -VirusTotalMaxLookups 5'
+        (Test-B3nKeepProcess 'C:\Users\bob\AppData\B3nHunt.exe' $own '') -and @($aOwn.Flags) -contains 'SelfInvocation' -and
+        $null -eq (Get-B3nArtifactTargetMatch -Artifact $aOwn -Target $t) -and $null -ne (Get-B3nArtifactTargetMatch -Artifact $aOther -Target $t) -and
+        $aOwn.CommandLine -notmatch 'abc123' -and $aOwn.Details['ParentCommandLine'] -notmatch 'abc123' -and $lit -eq 'Key [entfernt] im Text' -and
+        (Hide-B3nSecret "x -VirusTotalA 'k e y'") -eq 'x -VirusTotalA [entfernt]' -and (Hide-B3nSecret 'x -VirusTotalMaxLookups 5') -eq 'x -VirusTotalMaxLookups 5'
     }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and

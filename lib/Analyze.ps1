@@ -25,6 +25,7 @@ $script:B3nFlagRules = @{
     DefenderPua                   = @(10, 'Defender: potenziell unerwuenschte Software/Adware, erfolgreich behandelt')
     DefenderDetectionOld          = @(10, 'Defender-Erkennung vor dem Untersuchungszeitraum, erfolgreich behandelt')
     RunningProcess                = @(0, 'Prozess laeuft aktuell')
+    SelfInvocation                = @(0, 'Aufruf von B3nHunt selbst - nicht mit der gemeldeten Datei abgeglichen')
     ProcessImageDeleted           = @(50, 'Programmdatei des laufenden Prozesses existiert nicht mehr (Selbstloeschung/Hollowing)')
     ParentExited                  = @(0, 'Elternprozess beendet')
     TaskActionStarted             = @(10, 'Von geplanter Aufgabe gestartet')
@@ -212,6 +213,8 @@ function Get-B3nArtifactTargetMatch {
     $fileInfos = @(@($a.FileInfo) + @($a.ArgFiles) | Where-Object { $_ })
     $sha256 = @(@($a.Sha256) + @($fileInfos | ForEach-Object { $_.Sha256 }) | Where-Object { $_ })
     if (@($sha256 | Where-Object { $Target.Sha256 -contains $_ }).Count) { return 'Hash' }
+    # Eigener Aufruf nennt die Datei nur als Parameter - das ist kein Bezug (Hash-Treffer oben zaehlen weiter).
+    if (@($a.Flags) -contains 'SelfInvocation') { return $null }
     $sha1 = @(@($fileInfos | ForEach-Object { $_.Sha1 }) + @($(if ($a.Details) { $a.Details.Sha1 })) | Where-Object { $_ })
     if (@($sha1 | Where-Object { $Target.Sha1 -contains $_ }).Count) { return 'Hash' }
 

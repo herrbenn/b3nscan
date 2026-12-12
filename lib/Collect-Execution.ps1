@@ -27,8 +27,8 @@ function Test-B3nOfficeParent { param([string]$Parent) if (-not $Parent) { retur
 # Vorfilter fuer Prozessstarts aus Ereignisprotokollen.
 function Test-B3nKeepProcess {
     param([string]$Image, [string]$CommandLine, [string]$Parent)
-    if (Test-B3nSelfCommand $CommandLine) { return $false }
-    if (Test-B3nTargetText "$Image | $CommandLine | $Parent") { return $true }
+    # Eigener Aufruf: kein Namensabgleich mit der gemeldeten Datei, die uebrigen Kriterien gelten weiter.
+    if (-not (Test-B3nSelfCommand $CommandLine) -and (Test-B3nTargetText "$Image | $CommandLine | $Parent")) { return $true }
     if ((Get-B3nPathClass $Image) -in 'UserWritable', 'Other', 'Network') { return $true }
     if ((Get-B3nPatternHits $CommandLine).Count -gt 0) { return $true }
     if (Test-B3nLolbin $Image) {
@@ -691,8 +691,8 @@ function Get-B3nPsHistory {
             while ($last -ge 0 -and -not $lines[$last].Trim()) { $last-- }
             for ($i = 0; $i -le $last; $i++) {
                 $line = $lines[$i]
-                if (-not $line.Trim() -or (Test-B3nSelfCommand $line)) { continue }
-                if (-not ((Test-B3nTargetText $line) -or (Get-B3nPatternHits $line).Count)) { continue }
+                if (-not $line.Trim()) { continue }
+                if (-not (((-not (Test-B3nSelfCommand $line)) -and (Test-B3nTargetText $line)) -or (Get-B3nPatternHits $line).Count)) { continue }
                 $r = Resolve-B3nCommand -CommandLine $line
                 New-B3nArtifact -Check 'PSHistory' -Category Execution -ExecEvidence Strong `
                     -Title "PowerShell-History Zeile $($i + 1) ($($f.Name))" -Name $f.Name `
