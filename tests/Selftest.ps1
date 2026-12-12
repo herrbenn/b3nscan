@@ -400,7 +400,7 @@ try {
         $xp -like "*[[]System[[](EventID=4624 or EventID=4625) and TimeCreated[[]@SystemTime>='*Z' and @SystemTime<='*Z']] and EventData[[]Data[[]@Name='LogonType']='10']]" -and
         (Get-B3nEventXPath -Id 1 -DataXPath 'x' -AllTime) -eq '*[System[(EventID=1)] and EventData[x]]'
     }
-    Assert-B3n 'Anmeldungen: Brute Force mit Erfolg => Kritisch, RDP aus dem LAN => Info, Rauschen gefiltert' {
+    Assert-B3n 'Anmeldungen: Brute Force mit Erfolg/RDP-Tunnel => Kritisch, RDP aus dem LAN => Info, Rauschen gefiltert, admin$ bleibt' {
         $ev = { param($id, $min, $ip, $user, $type, $dom = 'CORP') [pscustomobject]@{ Id = $id; TimeUtc = $win.AddMinutes($min); Data = @{ IpAddress = $ip; TargetUserName = $user; TargetDomainName = $dom; LogonType = "$type"; AuthenticationPackageName = 'NTLM'; WorkstationName = 'X' } } }
         $recs = @(
             (1..30 | ForEach-Object { & $ev 4625 $_ '203.0.113.7' @('admin', 'administrator', 'test')[$_ % 3] 3 })
@@ -408,14 +408,16 @@ try {
             (& $ev 4624 41 '192.168.1.20' 'bob' 10); (& $ev 4624 42 '192.168.1.20' 'bob' 10)
             (& $ev 4624 43 '192.168.1.30' 'Administrator' 3 'PC01')
             (1..5 | ForEach-Object { & $ev 4625 $_ '192.168.1.40' 'bob' 3 })
-            (& $ev 4624 44 '-' 'bob' 3); (& $ev 4624 45 '192.168.1.50' 'PC02$' 3); (& $ev 4624 46 '10.0.0.1' 'ANONYMOUS LOGON' 3)
+            (& $ev 4624 44 '-' 'bob' 3); (& $ev 4624 45 '192.168.1.50' 'PC02$' 3); (& $ev 4624 46 '10.0.0.1' 'ANONYMOUS LOGON' 3); (& $ev 4624 48 '::1' 'bob' 3)
+            (& $ev 4624 47 '127.0.0.1' 'bob' 10); (& $ev 4624 49 '192.168.1.60' 'admin$' 3 'PC01')
         )
         $arts = @(ConvertTo-B3nLogonArtifacts -Records $recs -ComputerName 'PC01')
         $collL = [pscustomobject]@{ Meta = $coll.Meta; Target = [pscustomobject]@{ Defined = $false; Paths = @(); Names = @(); Sha256 = @(); Sha1 = @() }; Environment = $null; Users = @($me); Artifacts = $arts; Coverage = @(); Log = @() }
         $byL = @{}; foreach ($f in (Invoke-B3nAnalysis -Collection $collL -Allowlist $allow).Findings) { $byL[$f.Title] = $f }
         $bf = $byL['Fehlgeschlagene Anmeldungen von 203.0.113.7: 30x (3 Konto/Konten)']; $hit = $byL['RDP-Anmeldung: PC01\admin von 203.0.113.7 (1x)']
         $lan = $byL['RDP-Anmeldung: CORP\bob von 192.168.1.20 (2x)']; $loc = $byL['Netzwerk-Anmeldung: PC01\Administrator von 192.168.1.30 (1x)']
-        $arts.Count -eq 4 -and $bf.Severity -eq 'Verdaechtig' -and $hit.Severity -eq 'Kritisch' -and @($hit.Flags) -contains 'LogonAfterBruteForce' -and
+        $tun = $byL['RDP-Anmeldung: CORP\bob von 127.0.0.1 (1x)']; $dol = $byL['Netzwerk-Anmeldung: PC01\admin$ von 192.168.1.60 (1x)']
+        $arts.Count -eq 6 -and $tun.Severity -eq 'Kritisch' -and @($tun.Flags) -contains 'RdpLogonViaLoopback' -and @($dol.Flags) -contains 'LocalUserDollar' -and $bf.Severity -eq 'Verdaechtig' -and $hit.Severity -eq 'Kritisch' -and @($hit.Flags) -contains 'LogonAfterBruteForce' -and
         $lan.Severity -eq 'Info' -and @($loc.Flags) -contains 'NetworkLogonLocalAccount' -and $loc.Severity -eq 'Info'
     }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {

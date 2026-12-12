@@ -353,9 +353,12 @@ function ConvertTo-B3nLogonArtifacts {
         $d = $x.Data
         $ip = ([string]$d['IpAddress']).Trim()
         $user = [string]$d['TargetUserName']
-        if ($ip -in '', '-', '127.0.0.1', '::1' -or $user.EndsWith('$') -or $user -eq 'ANONYMOUS LOGON') { continue }
-        $acct = "$($d['TargetDomainName'])\$user".TrimStart('\')
         $type = [int]$d['LogonType']
+        $localAcct = [bool]$ComputerName -and [string]$d['TargetDomainName'] -eq $ComputerName
+        # RDP von Loopback (Tunnel: ngrok, ssh -R) und lokale Konten mit $ (Tarnung) bleiben; nur Netzwerk-Rauschen faellt weg.
+        if ($ip -in '', '-' -or $user -eq 'ANONYMOUS LOGON') { continue }
+        if ($type -eq 3 -and ($ip -in '127.0.0.1', '::1' -or ($user.EndsWith('$') -and -not $localAcct))) { continue }
+        $acct = "$($d['TargetDomainName'])\$user".TrimStart('\')
         $key = if ($x.Id -eq 4625) { $ip } else { "$acct|$ip|$type" }
         $set = if ($x.Id -eq 4625) { $fail } else { $ok }
         if (-not $set.ContainsKey($key)) {
@@ -383,6 +386,8 @@ function ConvertTo-B3nLogonArtifacts {
         $kind = if ($s.Type -eq 10) { 'RDP-Anmeldung' } else { 'Netzwerk-Anmeldung' }
         if ($s.Type -eq 10) { $flags += 'RdpLogon' } else { $flags += 'NetworkLogon' }
         if (Test-B3nPublicIp $s.Ip) { $flags += 'LogonFromPublicIp' }
+        if ($s.Type -eq 10 -and $s.Ip -in '127.0.0.1', '::1') { $flags += 'RdpLogonViaLoopback' }
+        if ($s.Acct.EndsWith('$') -and $ComputerName -and $s.Domain -eq $ComputerName) { $flags += 'LocalUserDollar' }
         # Lokales Konto per Netzwerk (NTLM) ist typisch fuer Lateral Movement mit gestohlenem Hash.
         if ($s.Type -eq 3 -and $ComputerName -and $s.Domain -eq $ComputerName) { $flags += 'NetworkLogonLocalAccount' }
         $bf = $fail[$s.Ip]

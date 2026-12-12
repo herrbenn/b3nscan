@@ -94,6 +94,7 @@ $script:B3nFlagRules = @{
     AdminGroupAdd                 = @(50, 'Konto zu einer Administratorgruppe hinzugefuegt')
     GroupAdd                      = @(10, 'Konto zu einer Gruppe hinzugefuegt')
     RdpLogon                      = @(10, 'RDP-Anmeldung')
+    RdpLogonViaLoopback           = @(40, 'RDP-Anmeldung von 127.0.0.1/::1 - RDP laeuft durch einen Tunnel (ngrok, ssh -R, Reverse Proxy)')
     NetworkLogon                  = @(0, 'Netzwerk-Anmeldung')
     NetworkLogonLocalAccount      = @(20, 'Netzwerk-Anmeldung mit lokalem Konto (typisch fuer Lateral Movement mit gestohlenem Hash)')
     LogonFromPublicIp             = @(30, 'Erfolgreiche Anmeldung von einer oeffentlichen IP-Adresse (Zugang aus dem Internet)')
