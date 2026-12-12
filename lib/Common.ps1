@@ -78,10 +78,23 @@ function Set-B3nCheckStatus {
     if ($Message) { $script:B3nCheckState.Notes.Add($Message) }
 }
 
+# -Partial: Ein Teil der Quelle fehlt (nicht lesbar) - die Pruefung gilt dann im Bericht als unvollstaendig statt als OK.
 function Add-B3nCheckNote {
-    param([string]$Message)
+    param([string]$Message, [switch]$Partial)
+    if (-not $script:B3nCheckState) { return }   # ausserhalb einer Pruefung (z. B. Analyse) gibt es keine Abdeckungszeile
+    if ($Partial -and $script:B3nCheckState.Status -eq 'OK') { $script:B3nCheckState.Status = 'Partial' }
     if ($script:B3nCheckState.Notes.Count -lt 25) { $script:B3nCheckState.Notes.Add($Message) }
     elseif ($script:B3nCheckState.Notes.Count -eq 25) { $script:B3nCheckState.Notes.Add('... weitere Hinweise unterdrueckt') }
+}
+
+# Get-ChildItem, das nicht lesbare Eintraege in der Abdeckung meldet statt sie still zu ueberspringen.
+# Ein fehlender Ordner ist kein Ausfall (die meisten Ablageorte gibt es nicht auf jedem Rechner).
+function Get-B3nChildItem {
+    param([string]$LiteralPath, [string]$Filter, [switch]$File, [switch]$Directory, [switch]$Recurse, [switch]$Force)
+    $err = $null
+    Get-ChildItem @PSBoundParameters -ErrorAction SilentlyContinue -ErrorVariable err
+    $real = @($err | Where-Object { $_.Exception -isnot [Management.Automation.ItemNotFoundException] })
+    if ($real.Count) { Add-B3nCheckNote -Partial "$LiteralPath : $($real.Count) Eintrag/Eintraege nicht lesbar ($($real[0].Exception.Message))" }
 }
 
 <#
@@ -243,7 +256,7 @@ function Get-B3nRegKey {
             try { $values[$n] = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } catch { $values[$n] = $null }
         }
         $subKeys = @()
-        try { $subKeys = @($key.GetSubKeyNames()) } catch { }
+        try { $subKeys = @($key.GetSubKeyNames()) } catch { Add-B3nCheckNote -Partial "$Hive\$Path : Unterschluessel nicht lesbar ($($_.Exception.Message))" }
         return [pscustomobject]@{
             Hive         = $Hive
             Path         = $Path
@@ -656,7 +669,7 @@ function Get-B3nStreams {
             $b = @(Get-Content -LiteralPath $Path -Stream $s.Stream -Encoding Byte -TotalCount 2 -ErrorAction Stop)
             $isPe = ($b.Count -eq 2 -and $b[0] -eq 0x4D -and $b[1] -eq 0x5A)
         }
-        catch { }
+        catch { Add-B3nCheckNote -Partial "${Path}:$($s.Stream) : Datenstrom nicht lesbar - ausfuehrbarer Inhalt ungeprueft" }
         [pscustomobject]@{ Name = $s.Stream; Length = $s.Length; IsPE = $isPe }
     }
 }

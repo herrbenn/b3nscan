@@ -97,7 +97,7 @@ function Get-B3nVolumeSerialMap {
             if ($v.DriveLetter -and $null -ne $v.SerialNumber) { $map[('{0:x8}' -f [uint32]$v.SerialNumber)] = $v.DriveLetter }
         }
     }
-    catch { }
+    catch { Add-B3nCheckNote -Partial "Laufwerkszuordnung (Win32_Volume) fehlgeschlagen - Prefetch-Pfade ohne Laufwerksbuchstaben: $($_.Exception.Message)" }
     return $map
 }
 
@@ -397,7 +397,7 @@ function Get-B3nRecentLnk {
         foreach ($u in Get-B3nUserProfiles) {
             foreach ($dir in "$($u.ProfilePath)\AppData\Roaming\Microsoft\Windows\Recent", "$($u.ProfilePath)\AppData\Roaming\Microsoft\Office\Recent") {
                 if (-not (Test-Path -LiteralPath $dir)) { continue }
-                foreach ($lnk in Get-ChildItem -LiteralPath $dir -Filter *.lnk -File -Force -ErrorAction SilentlyContinue) {
+                foreach ($lnk in Get-B3nChildItem -LiteralPath $dir -Filter *.lnk -File -Force) {
                     $target = $null; $arguments = $null
                     try { $sc = $shell.CreateShortcut($lnk.FullName); $target = $sc.TargetPath; $arguments = $sc.Arguments } catch { }
                     $nameGuess = [IO.Path]::GetFileNameWithoutExtension($lnk.Name)
@@ -426,7 +426,7 @@ function Get-B3nJumpLists {
         $base = "$($u.ProfilePath)\AppData\Roaming\Microsoft\Windows\Recent"
         foreach ($sub in 'AutomaticDestinations', 'CustomDestinations') {
             if (-not (Test-Path -LiteralPath "$base\$sub")) { continue }
-            foreach ($f in Get-ChildItem -LiteralPath "$base\$sub" -File -Force -ErrorAction SilentlyContinue) {
+            foreach ($f in Get-B3nChildItem -LiteralPath "$base\$sub" -File -Force) {
                 try { $bytes = Read-B3nFileBytes $f.FullName -MaxBytes 20MB } catch { continue }
                 # Strings koennen in UTF-16 (gerade/ungerade Ausrichtung) oder ANSI vorliegen.
                 $texts = @([Text.Encoding]::Unicode.GetString($bytes), $latin1.GetString($bytes))
@@ -684,7 +684,7 @@ function Get-B3nPsHistory {
     foreach ($u in Get-B3nUserProfiles) {
         $dir = "$($u.ProfilePath)\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine"
         if (-not (Test-Path -LiteralPath $dir)) { continue }
-        foreach ($f in Get-ChildItem -LiteralPath $dir -Filter '*_history.txt' -File -Force -ErrorAction SilentlyContinue) {
+        foreach ($f in Get-B3nChildItem -LiteralPath $dir -Filter '*_history.txt' -File -Force) {
             $lines = @()
             try { $lines = @([Text.Encoding]::UTF8.GetString((Read-B3nFileBytes $f.FullName)) -split "`r?`n") } catch { Add-B3nCheckNote "$($f.FullName): $($_.Exception.Message)"; continue }
             $last = $lines.Count - 1
@@ -708,7 +708,7 @@ function Get-B3nPsHistory {
     $dir = Get-B3nRegValue $trn 'OutputDirectory'
     if ((Get-B3nRegValue $trn 'EnableTranscripting') -eq 1 -and $dir) {
         $dir = [Environment]::ExpandEnvironmentVariables($dir)
-        foreach ($f in Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.txt' -ErrorAction SilentlyContinue | Where-Object { Test-B3nInWindow $_.LastWriteTimeUtc }) {
+        foreach ($f in Get-B3nChildItem -LiteralPath $dir -Recurse -File -Filter '*.txt' | Where-Object { Test-B3nInWindow $_.LastWriteTimeUtc }) {
             $content = ''
             try { $content = [Text.Encoding]::UTF8.GetString((Read-B3nFileBytes $f.FullName -MaxBytes 20MB)) } catch { continue }
             if (-not ((Test-B3nTargetText $content) -or (Get-B3nPatternHits $content).Count)) { continue }
@@ -737,7 +737,7 @@ function Get-B3nBrowserDownloads {
         foreach ($browser in $chromium.Keys) {
             $root = Join-Path $u.ProfilePath $chromium[$browser]
             if (-not (Test-Path -LiteralPath $root)) { continue }
-            foreach ($prof in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
+            foreach ($prof in Get-B3nChildItem -LiteralPath $root -Directory) {
                 $hist = Join-Path $prof.FullName 'History'
                 if (-not ([IO.File]::Exists($hist))) { continue }
                 $i++
@@ -781,7 +781,7 @@ function Get-B3nBrowserDownloads {
         # Firefox: Downloads stehen als Annotation 'downloads/destinationFileURI' in places.sqlite.
         $ffRoot = Join-Path $u.ProfilePath 'AppData\Roaming\Mozilla\Firefox\Profiles'
         if (-not (Test-Path -LiteralPath $ffRoot)) { continue }
-        foreach ($prof in Get-ChildItem -LiteralPath $ffRoot -Directory -ErrorAction SilentlyContinue) {
+        foreach ($prof in Get-B3nChildItem -LiteralPath $ffRoot -Directory) {
             $db = Join-Path $prof.FullName 'places.sqlite'
             if (-not (Test-Path -LiteralPath $db)) { continue }
             $i++

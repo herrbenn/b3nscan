@@ -56,7 +56,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 13. [ ] **Berichtsqualität testen:** Selftest-Prüfung, dass jeder Fund eine Begründung, einen Titel, eine Technik-ID und eine Empfehlung hat (verhindert leere oder unverständliche Karten bei neuen Mustern).
 
 ## Qualität
-- [ ] **Ausgefallene Quellen sichtbar machen:** In `lib/` gibt es 24 leere `catch { }` und rund 22-mal `SilentlyContinue`. Fällt eine Quelle aus (Rechte, beschädigtes Protokoll), wirkt der Bericht trügerisch sauber. Je Sammelmodul zählen, was nicht lesbar war, und das in „Abdeckung und Grenzen“ zeigen. Vorher jede Stelle einzeln ansehen, manche sind gewollt.
+- [x] **Ausgefallene Quellen sichtbar machen (2026-12-12):** Alle 24 leeren `catch { }` und die `SilentlyContinue`-Stellen durchgesehen. 13 Ordner-Auflistungen (Autostart, PS-History/Transkripte, LNK/JumpLists, Browser-Profile, Office-Start, GPO-Skripte) laufen jetzt über `Get-B3nChildItem`: nicht lesbare Einträge erscheinen als Hinweis und setzen die Prüfung auf „Partial“; fehlende Ordner bleiben still. Ebenso gemeldet: Laufwerkszuordnung für Prefetch, `bitsadmin` (auch Exit-Code), Registry-Unterschlüssel, ADS-Inhalt. Die übrigen `catch { }` sind gewollte Ausweichwerte für Einzelwerte (Zahl, SID, Verknüpfung). Effekt ohne Admin: BITS-Prüfung stand trotz „Zugriff verweigert“ auf OK, jetzt Partial.
 - [ ] **Laufprotokoll zum Bericht:** `Start-Transcript` neben dem JSON. Hilft bei der Fehlersuche auf fremden Rechnern und passt zur Chain of Custody.
 - [ ] Englische Fassung des Berichts und der Konsolenausgabe (README ist übersetzt: `README.en.md`).
 

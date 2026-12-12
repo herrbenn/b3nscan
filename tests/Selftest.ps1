@@ -445,6 +445,27 @@ try {
         $sx.Sysmon.HashAlgorithms -match 'SHA256' -and
         -not (@('ProcessCreate', 'NetworkConnect', 'CreateRemoteThread', 'ProcessAccess', 'FileCreate', 'RegistryEvent', 'FileCreateStreamHash', 'DnsQuery') | Where-Object { $types -notcontains $_ })
     }
+    Assert-B3n 'Nicht lesbarer Ordner => Hinweis + Partial; fehlender Ordner => still' {
+        $saved = $script:B3nCheckState
+        $d = Join-Path $tmp 'gesperrt'; $null = New-Item -ItemType Directory -Path $d
+        try {
+            $script:B3nCheckState = @{ Status = 'OK'; Notes = New-Object System.Collections.Generic.List[string] }
+            $null = @(Get-B3nChildItem -LiteralPath (Join-Path $tmp 'gibtesnicht') -File)
+            $quiet = $script:B3nCheckState.Status -eq 'OK' -and $script:B3nCheckState.Notes.Count -eq 0
+            $acl = Get-Acl -LiteralPath $d; $acl.SetAccessRuleProtection($true, $false)
+            foreach ($r in @($acl.Access)) { $null = $acl.RemoveAccessRule($r) }
+            Set-Acl -LiteralPath $d -AclObject $acl    # leere DACL: niemand darf auflisten (Besitzer kann sie zuruecksetzen)
+            $null = @(Get-B3nChildItem -LiteralPath $d -File)
+            $loud = $script:B3nCheckState.Status -eq 'Partial' -and @($script:B3nCheckState.Notes | Where-Object { $_ -like '*nicht lesbar*' }).Count -eq 1
+            $script:B3nCheckState = $null; Add-B3nCheckNote -Partial 'ausserhalb'   # darf nicht werfen
+            $quiet -and $loud
+        }
+        finally {
+            $null = & icacls.exe $d /reset   # Set-Acl stellt die geerbten Rechte nicht wieder her; icacls darf der Besitzer
+            Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Stop
+            $script:B3nCheckState = $saved
+        }
+    }
     Assert-B3n 'Ablageorte: Public/AppData-Wurzel = Drop, Herstellerordner = keiner, Downloads = Staging' {
         (Get-B3nDropZone 'C:\Users\Public\a.exe') -eq 'Drop' -and (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\x.exe') -eq 'Drop' -and
         $null -eq (Get-B3nDropZone 'C:\Users\bob\AppData\Roaming\Vendor\x.exe') -and (Get-B3nDropZone 'C:\Users\bob\Downloads\setup.exe') -eq 'Staging'

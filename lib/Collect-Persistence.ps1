@@ -374,7 +374,7 @@ function Get-B3nStartupFolders {
     try {
         foreach ($d in $dirs) {
             if (-not (Test-Path -LiteralPath $d.Dir)) { continue }
-            foreach ($f in Get-ChildItem -LiteralPath $d.Dir -File -Force -ErrorAction SilentlyContinue) {
+            foreach ($f in Get-B3nChildItem -LiteralPath $d.Dir -File -Force) {
                 if ($f.Name -eq 'desktop.ini') { continue }
                 $target = $f.FullName; $cmd = $f.FullName; $argFiles = @(); $urls = @()
                 if ($f.Extension -eq '.lnk') {
@@ -686,7 +686,7 @@ function Get-B3nBrowserExtensions {
         foreach ($browser in $chromium.Keys) {
             $root = Join-Path $u.ProfilePath $chromium[$browser]
             if (-not (Test-Path -LiteralPath $root)) { continue }
-            foreach ($prof in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
+            foreach ($prof in Get-B3nChildItem -LiteralPath $root -Directory) {
                 $prefs = Read-B3nJson (Join-Path $prof.FullName 'Preferences')
                 $secure = Read-B3nJson (Join-Path $prof.FullName 'Secure Preferences')
                 if (-not $prefs -and -not $secure) { continue }
@@ -697,7 +697,7 @@ function Get-B3nBrowserExtensions {
                 }
                 $extRoot = Join-Path $prof.FullName 'Extensions'
                 if (Test-Path -LiteralPath $extRoot) {
-                    foreach ($d in Get-ChildItem -LiteralPath $extRoot -Directory -ErrorAction SilentlyContinue) { if (-not $settings.ContainsKey($d.Name)) { $settings[$d.Name] = @{} } }
+                    foreach ($d in Get-B3nChildItem -LiteralPath $extRoot -Directory) { if (-not $settings.ContainsKey($d.Name)) { $settings[$d.Name] = @{} } }
                 }
                 foreach ($id in @($settings.Keys)) {
                     $st = $settings[$id]
@@ -706,7 +706,7 @@ function Get-B3nBrowserExtensions {
                     $extDir = [string](Get-B3nJsonValue $st 'path')
                     if ($extDir -and -not [IO.Path]::IsPathRooted($extDir)) { $extDir = Join-Path $extRoot $extDir }
                     if (-not $extDir -or -not (Test-Path -LiteralPath $extDir)) {
-                        $ver = Get-ChildItem -LiteralPath (Join-Path $extRoot $id) -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+                        $ver = Get-B3nChildItem -LiteralPath (Join-Path $extRoot $id) -Directory | Sort-Object Name -Descending | Select-Object -First 1
                         $extDir = if ($ver) { $ver.FullName } else { $null }
                     }
                     $manifest = if ($extDir) { Read-B3nJson (Join-Path $extDir 'manifest.json') } else { Get-B3nJsonValue $st 'manifest' }
@@ -731,7 +731,7 @@ function Get-B3nBrowserExtensions {
 
         $ffRoot = Join-Path $u.ProfilePath 'AppData\Roaming\Mozilla\Firefox\Profiles'
         if (Test-Path -LiteralPath $ffRoot) {
-            foreach ($prof in Get-ChildItem -LiteralPath $ffRoot -Directory -ErrorAction SilentlyContinue) {
+            foreach ($prof in Get-B3nChildItem -LiteralPath $ffRoot -Directory) {
                 $json = Read-B3nJson (Join-Path $prof.FullName 'extensions.json')
                 foreach ($a in @(Get-B3nJsonValue $json 'addons')) {
                     if (-not $a -or (Get-B3nJsonValue $a 'type') -ne 'extension') { continue }
@@ -783,7 +783,7 @@ function Get-B3nGpoScripts {
         "$env:SystemRoot\System32\GroupPolicy\User\Scripts\scripts.ini", "$env:SystemRoot\System32\GroupPolicy\User\Scripts\psscripts.ini"
     )
     if (Test-Path -LiteralPath "$env:SystemRoot\System32\GroupPolicyUsers") {
-        $iniFiles += @(Get-ChildItem -LiteralPath "$env:SystemRoot\System32\GroupPolicyUsers" -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'scripts.ini', 'psscripts.ini' } | ForEach-Object { $_.FullName })
+        $iniFiles += @(Get-B3nChildItem -LiteralPath "$env:SystemRoot\System32\GroupPolicyUsers" -Recurse -File -Force | Where-Object { $_.Name -in 'scripts.ini', 'psscripts.ini' } | ForEach-Object { $_.FullName })
     }
     foreach ($ini in $iniFiles) {
         if (-not (Test-Path -LiteralPath $ini)) { continue }
@@ -848,13 +848,14 @@ function Get-B3nBitsJobs {
     $notify = @{}
     try {
         $raw = (& "$env:SystemRoot\System32\bitsadmin.exe" /list /allusers /verbose 2>&1) -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw "Exit-Code $LASTEXITCODE" }
         foreach ($block in ($raw -split '(?m)^GUID: ')) {
             $g = [regex]::Match($block, '^\{[0-9A-Fa-f\-]{36}\}').Value
             $n = [regex]::Match($block, '(?m)^NOTIFICATION COMMAND LINE:\s*(.+)$').Groups[1].Value.Trim()
             if ($g -and $n -and $n -ne 'none') { $notify[$g.ToUpperInvariant()] = ($n -replace "'\s+'", ' ').Trim("'") }
         }
     }
-    catch { }
+    catch { Add-B3nCheckNote -Partial "bitsadmin nicht auswertbar - Benachrichtigungsbefehle von BITS-Jobs ungeprueft: $($_.Exception.Message)" }
 
     foreach ($j in $jobs) {
         if (-not $j) { continue }
@@ -955,7 +956,7 @@ function Get-B3nOfficePersistence {
     }
     foreach ($d in $dirs) {
         if (-not (Test-Path -LiteralPath $d.Dir)) { continue }
-        foreach ($f in Get-ChildItem -LiteralPath $d.Dir -File -Force -ErrorAction SilentlyContinue) {
+        foreach ($f in Get-B3nChildItem -LiteralPath $d.Dir -File -Force) {
             New-B3nArtifact -Check 'OfficeStartup' -Category Persistence -Title "Office-Startordner: $($f.Name)" -Name $f.Name `
                 -Time $f.CreationTimeUtc -TimeKind 'Datei angelegt' -ExtraTimes @(New-B3nTime $f.LastWriteTimeUtc 'Datei geaendert') -User $d.User `
                 -Path $f.FullName -Location $d.Dir -Flags 'OfficeStartupFile' -FileInfo (Get-B3nFileInfo $f.FullName) `
