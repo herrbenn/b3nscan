@@ -39,7 +39,7 @@ function ConvertTo-B3nPlain {
 function Get-B3nReportObject {
     param($Collection, $Analysis, $RemediationLog)
     [ordered]@{
-        Tool           = "B3nHunt $($Collection.Meta.ToolVersion)"
+        Tool           = "CleanerFish $($Collection.Meta.ToolVersion)"
         Meta           = $Collection.Meta
         Target         = $Collection.Target
         Verdict        = $Analysis.Verdict
@@ -106,8 +106,8 @@ function Export-B3nIocFiles {
     $hashes = @($iocs | Where-Object { $_.Typ -eq 'SHA256' -and $_.Bewertung -eq 'Kritisch' })
     if ($hashes.Count) {
         $out.IocHashes = "$($BasePath)_ioc-hashes.txt"
-        $lines = @("# B3nHunt-IOC-Hashes von $($Collection.Meta.ComputerName) - zum Anhaengen an config\ioc-hashes.txt (HASH;Bezeichnung)") +
-        @($hashes | ForEach-Object { '{0};B3nHunt {1} {2} {3}' -f $_.Wert, $Collection.Meta.ComputerName, $_.Fund, (($_.Titel -replace '[;\r\n]', ' ').Trim()) })
+        $lines = @("# CleanerFish-IOC-Hashes von $($Collection.Meta.ComputerName) - zum Anhaengen an config\ioc-hashes.txt (HASH;Bezeichnung)") +
+        @($hashes | ForEach-Object { '{0};CleanerFish {1} {2} {3}' -f $_.Wert, $Collection.Meta.ComputerName, $_.Fund, (($_.Titel -replace '[;\r\n]', ' ').Trim()) })
         [IO.File]::WriteAllLines($out.IocHashes, $lines, (New-Object Text.UTF8Encoding $false))
     }
     return [pscustomobject]$out
@@ -275,8 +275,8 @@ summary{cursor:pointer}pre{margin:0;white-space:pre-wrap;word-break:break-word;f
     $sb = New-Object Text.StringBuilder
     [void]$sb.Append('<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">')
     [void]$sb.Append("<meta http-equiv=""Content-Security-Policy"" content=""default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-$jsHash'; img-src data:"">")
-    [void]$sb.Append("<title>B3nHunt - $(ConvertTo-B3nHtmlText $m.ComputerName) - $(Format-B3nTime $m.StartedUtc)</title><style>$css</style></head><body>")
-    [void]$sb.Append("<header><h1>B3nHunt &ndash; Untersuchungsbericht $(ConvertTo-B3nHtmlText $m.ComputerName)</h1>")
+    [void]$sb.Append("<title>CleanerFish - $(ConvertTo-B3nHtmlText $m.ComputerName) - $(Format-B3nTime $m.StartedUtc)</title><style>$css</style></head><body>")
+    [void]$sb.Append("<header><h1>CleanerFish &ndash; Untersuchungsbericht $(ConvertTo-B3nHtmlText $m.ComputerName)</h1>")
     [void]$sb.Append("<div class=""sub"">Erstellt $(Format-B3nTime $m.FinishedUtc) von $(ConvertTo-B3nHtmlText $m.CollectedBy) &middot; Zeitfenster $(Format-B3nTime $m.WindowStart) bis $(Format-B3nTime $m.WindowEnd)$(if ($m.AlertTimeUtc) { " &middot; AV-Alarm $(Format-B3nTime $m.AlertTimeUtc)" }) &middot; Version $(ConvertTo-B3nHtmlText $m.ToolVersion)</div></header><main>")
 
     $recClass = ([string]$v.Recommendation.Level -split ' ')[0]
@@ -474,7 +474,7 @@ function Export-B3nReport {
     param([Parameter(Mandatory)]$Collection, [Parameter(Mandatory)]$Analysis, $RemediationLog, [Parameter(Mandatory)][string]$OutputDirectory, [switch]$Csv)
     if (-not (Test-Path -LiteralPath $OutputDirectory)) { $null = New-Item -ItemType Directory -Path $OutputDirectory -Force }
     $safeName = ([string]$Collection.Meta.ComputerName) -replace '[^\w\-]', '_'
-    $base = Join-Path $OutputDirectory ('B3nHunt_{0}_{1}' -f $safeName, ([datetime]$Collection.Meta.StartedUtc).ToUniversalTime().ToString('yyyyMMdd_HHmmss'))
+    $base = Join-Path $OutputDirectory ('CleanerFish_{0}_{1}' -f $safeName, ([datetime]$Collection.Meta.StartedUtc).ToUniversalTime().ToString('yyyyMMdd_HHmmss'))
     $paths = [ordered]@{ Html = "$base.html"; Json = "$base.json"; Csv = $null; Ioc = $null; IocHashes = $null }
     $iocPaths = Export-B3nIocFiles -Analysis $Analysis -Collection $Collection -BasePath $base
     $paths.Ioc = $iocPaths.Ioc; $paths.IocHashes = $iocPaths.IocHashes

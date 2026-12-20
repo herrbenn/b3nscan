@@ -1,8 +1,8 @@
-# B3nHunt
+# CleanerFish
 
 [Deutsch](README.md) | English
 
-DFIR triage for Windows after an antivirus alert. For **one reported file** (path, SHA256 and/or file name), B3nHunt answers:
+DFIR triage for Windows after an antivirus alert. For **one reported file** (path, SHA256 and/or file name), CleanerFish answers:
 
 1. **Was it executed?** When, by whom and how (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell logs, LNK/JumpLists, Amcache/Shimcache …)?
 2. **Did it leave persistence or other traces?** (Run keys, scheduled tasks including hidden ones, services, WMI, COM, IFEO/Winlogon, Office, browser extensions, Defender exclusions, accounts, hosts/proxy …)
@@ -34,18 +34,18 @@ The result is an HTML report with a verdict and a recommendation (clean up / dee
 As administrator:
 
 ```powershell
-.\tools\Install-B3nHunt.ps1            # latest release to %ProgramFiles%\B3nHunt
-.\tools\Install-B3nHunt.ps1 -WithYara  # additionally YARA rules and yara64.exe
+.\tools\Install-CleanerFish.ps1            # latest release to %ProgramFiles%\CleanerFish
+.\tools\Install-CleanerFish.ps1 -WithYara  # additionally YARA rules and yara64.exe
 ```
 
-The installer checks every download against its SHA256 and stops if they differ. On update, `config\allowlist.json` and `config\ioc-hashes.txt` are kept, and the previous `B3nHunt.ps1` is saved as `B3nHunt.ps1.bak`. Alternatively, copy the folder to the machine (for example from a USB stick).
+The installer checks every download against its SHA256 and stops if they differ. On update, `config\allowlist.json` and `config\ioc-hashes.txt` are kept, and the previous `CleanerFish.ps1` is saved as `CleanerFish.ps1.bak`. Alternatively, copy the folder to the machine (for example from a USB stick).
 
 ## Usage
 
-1. Open `B3nHunt.ps1` and edit the **KONFIGURATION** block at the top, **or** pass the same names as parameters (parameters survive updates, values edited in the script do not). Switches take `1`/`0` or `$true`/`$false`:
+1. Open `CleanerFish.ps1` and edit the **KONFIGURATION** block at the top, **or** pass the same names as parameters (parameters survive updates, values edited in the script do not). Switches take `1`/`0` or `$true`/`$false`:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1 -TargetFileName 'invoice.pdf.exe' -AlertTime '2026-12-08T13:30:00Z' -AllowVssCopy 0
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CleanerFish.ps1 -TargetFileName 'invoice.pdf.exe' -AlertTime '2026-12-08T13:30:00Z' -AllowVssCopy 0
    ```
 
 
@@ -75,18 +75,18 @@ The installer checks every download against its SHA256 and stops if they differ.
 2. Start PowerShell **as administrator**:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CleanerFish.ps1
    ```
 
-3. Open the report `Reports\B3nHunt_<computer>_<time>.html`. Read the summary first, then the section on the limits of the investigation: anything listed there as unavailable was **not** checked.
+3. Open the report `Reports\CleanerFish_<computer>_<time>.html`. Read the summary first, then the section on the limits of the investigation: anything listed there as unavailable was **not** checked.
 
-Without any target, B3nHunt runs a general compromise assessment of the last 7 days.
+Without any target, CleanerFish runs a general compromise assessment of the last 7 days.
 
 Exit code (for RMM, scheduled tasks, wrapper scripts): `0` nothing notable, `2` further analysis needed, `3` rebuild the machine, `1` error.
 
 ## Cleanup (optional)
 
-With `$RemediationMode = $true`, B3nHunt offers a matching action after the report for every finding at or above `$RemediationMinSeverity`. **Each action has to be confirmed separately with `j`** ("ja" = yes); Enter means no. A backup is made first:
+With `$RemediationMode = $true`, CleanerFish offers a matching action after the report for every finding at or above `$RemediationMinSeverity`. **Each action has to be confirmed separately with `j`** ("ja" = yes); Enter means no. A backup is made first:
 
 | Action | Backup |
 |---|---|
@@ -97,11 +97,11 @@ With `$RemediationMode = $true`, B3nHunt offers a matching action after the repo
 | Move a file to quarantine (`.b3nq` + JSON metadata) | The file itself |
 | Remove a Defender exclusion | JSON |
 
-Backups are stored in `Reports\Backup_<time>` (remote: `%ProgramData%\B3nHunt\Backup_<time>` on the target). B3nHunt does not kill running processes; the report contains a note instead. If the recommendation is **reinstall**, a cleanup does not replace reinstalling.
+Backups are stored in `Reports\Backup_<time>` (remote: `%ProgramData%\CleanerFish\Backup_<time>` on the target). CleanerFish does not kill running processes; the report contains a note instead. If the recommendation is **reinstall**, a cleanup does not replace reinstalling.
 
 ## Installing Sysmon (optional, in advance)
 
-Sysmon logs process starts with command line and hash, network, DNS, LSASS access and autostart changes: the strongest evidence B3nHunt can use. It only records **from installation onward**, so deploy it to all machines in advance, not after the alert.
+Sysmon logs process starts with command line and hash, network, DNS, LSASS access and autostart changes: the strongest evidence CleanerFish can use. It only records **from installation onward**, so deploy it to all machines in advance, not after the alert.
 
 ```powershell
 .\tools\Install-Sysmon.ps1                                   # downloads Sysmon from Sysinternals, verifies the Microsoft signature
@@ -109,7 +109,7 @@ Sysmon logs process starts with command line and hash, network, DNS, LSASS acces
 .\tools\Install-Sysmon.ps1 -ZipPath .\Sysmon.zip             # offline
 ```
 
-The bundled `config\sysmon.xml` is lean and covers exactly the events B3nHunt reads (1/3/8/10/11/13/15/22). If Sysmon is already installed, only the configuration is updated. The log is enlarged to 256 MB. Installing accepts the Sysinternals license. On a machine under investigation, **run B3nHunt first**: the installation itself leaves service and registry traces. Uninstall: `Sysmon64.exe -u`.
+The bundled `config\sysmon.xml` is lean and covers exactly the events CleanerFish reads (1/3/8/10/11/13/15/22). If Sysmon is already installed, only the configuration is updated. The log is enlarged to 256 MB. Installing accepts the Sysinternals license. On a machine under investigation, **run CleanerFish first**: the installation itself leaves service and registry traces. Uninstall: `Sysmon64.exe -u`.
 
 ## Configuration files
 
@@ -140,10 +140,10 @@ Without admin rights, the smoke test reports some sources as locked, as expected
 ## Structure
 
 ```
-B3nHunt.ps1              entry point + configuration
+CleanerFish.ps1              entry point + configuration
 lib\                     Native, Common, Collector, Collect-Execution/-Persistence/-System, Analyze, Report, Remediate
 config\                  allowlist.json, patterns.json, ioc-hashes.txt, yara\
-tools\                   Install-B3nHunt.ps1, Build-Release.ps1, Import-B3nIoc.ps1
+tools\                   Install-CleanerFish.ps1, Build-Release.ps1, Import-B3nIoc.ps1
 docs\KONZEPT.md          design, checklist, scoring, report, limits (German)
 tests\Selftest.ps1       self-test
 ```

@@ -1,9 +1,9 @@
 ﻿<#
-    Build-Release.ps1 - baut das Release-Paket B3nHunt-<Version>.zip und B3nHunt-<Version>.zip.sha256.
+    Build-Release.ps1 - baut das Release-Paket CleanerFish-<Version>.zip und CleanerFish-<Version>.zip.sha256.
 
     Enthaelt nur, was zum Ausfuehren noetig ist (kein Reports\, keine .exe aus tools\).
     YARA-Regeln werden NICHT ins Grundpaket gepackt (AV-Fehlalarme); sie liegen als eigenes Paket
-    B3nHunt-YARA-<Version>.zip daneben und werden vom Installer nur auf Wunsch geladen.
+    CleanerFish-YARA-<Version>.zip daneben und werden vom Installer nur auf Wunsch geladen.
     Die Dateien anschliessend als Assets an ein GitHub-Release (Tag v<Version>) haengen.
 
     Beispiel:  .\tools\Build-Release.ps1 -Version 1.0.0
@@ -38,7 +38,7 @@ function New-B3nZip {
     finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$core = @('B3nHunt.ps1', 'README.md', 'README.en.md', 'ToDos.md', 'lib', 'tests', 'tools\Import-B3nIoc.ps1', 'tools\Install-B3nHunt.ps1', 'tools\Install-Sysmon.ps1',
+$core = @('CleanerFish.ps1', 'README.md', 'README.en.md', 'ToDos.md', 'lib', 'tests', 'tools\Import-B3nIoc.ps1', 'tools\Install-CleanerFish.ps1', 'tools\Install-Sysmon.ps1',
     'config\allowlist.json', 'config\patterns.json', 'config\ioc-hashes.txt', 'config\sysmon.xml', 'config\yara\README.txt')
-New-B3nZip -Name "B3nHunt-$Version.zip" -Items $core
-New-B3nZip -Name "B3nHunt-YARA-$Version.zip" -Items @('config\yara\signature-base')
+New-B3nZip -Name "CleanerFish-$Version.zip" -Items $core
+New-B3nZip -Name "CleanerFish-YARA-$Version.zip" -Items @('config\yara\signature-base')

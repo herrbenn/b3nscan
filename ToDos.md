@@ -1,11 +1,11 @@
-# ToDos – B3nHunt
+# ToDos – CleanerFish
 
 Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Erledigt (2026-12)
 - [x] Sysmon-Installation (2026-12-12): `tools\Install-Sysmon.ps1` lädt Sysmon von Sysinternals (oder `-ZipPath` offline), prüft die Authenticode-Signatur (gültig, Microsoft Corporation), installiert mit `config\sysmon.xml` (Ereignisse 1/3/8/10/11/13/15/22, Rauschen gefiltert) oder `-ConfigFile`, aktualisiert bei vorhandenem Sysmon nur die Konfiguration, setzt das Protokoll auf 256 MB. Offen: echte Installation auf einem Testrechner/VM, dabei prüfen, ob Sysmon `config\sysmon.xml` ohne Fehler annimmt und wie viel Rauschen 1/11/15 erzeugen.
 - [x] Anmeldeereignisse (2026-12-12): Security 4624/4625, nur Netzwerk- (3) und RDP-Anmeldungen (10), schon im Protokoll per XPath gefiltert und je Konto/Quelle/Typ zusammengefasst. Merkmale: RDP (10), öffentliche Quell-IP (30), lokales Konto per Netzwerk (20, Pass-the-Hash), ≥ 10 Fehlversuche je Quelle (25, Brute Force; aus dem Internet +15), Erfolg nach Brute Force (60, Kompromittierung), RDP über Loopback/Tunnel (40), lokales Konto mit `$` wird nicht als Computerkonto verworfen. Selftest mit synthetischen Ereignissen; XPath-Filter gegen das echte Ereignisprotokoll geprüft. Offen: Lauf mit Adminrechten auf einem echten Rechner (Rauschen bei Typ 3 in Domänen prüfen).
-- [x] Erstes GitHub-Release v1.0.0 (2026-12-11) mit Grund- und YARA-Paket samt `.sha256`; Installation per `Install-B3nHunt.ps1 -WithYara` aus dem Release getestet.
+- [x] Erstes GitHub-Release v1.0.0 (2026-12-11) mit Grund- und YARA-Paket samt `.sha256`; Installation per `Install-CleanerFish.ps1 -WithYara` aus dem Release getestet.
 - [x] Lehren aus KT14WKS03 (übersehene Python-Loader-Infektion): `UnknownError` ohne Zertifikat gilt als nicht signiert (.bat/.py), `.py`/`.pyw` sind Skripte, Interpreter mit Profil-Skript im Autostart ist ein starkes Merkmal, mitgebrachte Interpreter-Kopie im Profil (+35), neues Muster `DefenderExclusionLoader`, kritischer Autostart führt zu „Neuaufsetzen“, `Recent\*.lnk` ist keine Doppelendung, gelöschte Anwendungsprotokolle nur noch `LogClearedApp` (20, keine Kompromittierung), doppelt vergebenes Sideload-Flag entfernt. Regressionstests im Selftest.
 - [x] Dateisystem-Sweep: `.py/.pyw/.bat/.cmd/.ps1/.vbs/.hta` im Zeitfenster unter `C:\Users\` auch außerhalb der Ablageorte (`.js` bewusst nicht). Auf einem sauberen Rechner noch auf Rauschen prüfen.
 - [x] Offline-Neuanalyse: `$SaveCollection` speichert die Rohsammlung als `.clixml`, `$FromCollection` analysiert sie ohne Sammeln neu (Regeländerungen gegen echte Datensätze prüfen).
@@ -22,7 +22,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [x] YARA-Regeln erweitert auf 322 Dateien (ca. 2.300 Regeln: gen/crime/mal/hktl/Webshells), 0 Fehlalarme auf 750 sauberen Dateien; Regeln werden über eine Index-Datei eingebunden (Befehlszeilenlimit).
 - [x] YARA-Startpaket: 7 Regeldateien (69 Regeln) aus Neo23x0/signature-base unter `config/yara/signature-base/` (DRL 1.1).
 - [x] `tools/Build-Release.ps1`: Release-ZIPs (Grundpaket + separates YARA-Paket) mit `.sha256`.
-- [x] `tools/Install-B3nHunt.ps1`: Installer/Downloader aus GitHub-Releases, SHA256-Pflichtprüfung, Ziel `%ProgramFiles%\B3nHunt`, Updates behalten Allowlist/IOC-Liste, `-WithYara` lädt Regelpaket + offizielles `yara64.exe` (geprüft über GitHub-Digest).
+- [x] `tools/Install-CleanerFish.ps1`: Installer/Downloader aus GitHub-Releases, SHA256-Pflichtprüfung, Ziel `%ProgramFiles%\CleanerFish`, Updates behalten Allowlist/IOC-Liste, `-WithYara` lädt Regelpaket + offizielles `yara64.exe` (geprüft über GitHub-Digest).
 - [x] ClickFix/Fake-CAPTCHA: Win+R-Befehle mit Interpreter + URL (+35) und Köder-Kommentar `# I am not a robot … Verification ID` (Muster `ClickFixLure`, +40).
 - [x] DLL-Sideloading in laufenden Prozessen: geladene, unsignierte DLLs aus Benutzerpfaden (nur Sideloading-Merkmale bzw. DLLs in Prozessen aus Windows/Programme; Plugin-DLLs von Profil-Apps werden nicht gemeldet).
 - [x] Selbsttest verlangt ein Positivbeispiel für jede Muster-ID und prüft Alltagsbefehle als Negativfälle.
@@ -34,9 +34,9 @@ Offene Punkte und Ideen. Beiträge willkommen.
 - [ ] Prüfen, ob AMSI/EDR nach der Umstellung noch anschlagen (Trend Micro, weitere). Bleibt ein Block, das Skript signieren (Authenticode) und den Hash beim Hersteller als False Positive melden.
   - Defender geprüft (2026-12-11, Signaturen 1.465.48.0, Echtzeitschutz an): Repo, YARA-Regeln und Release-Zips ohne Fund; Selftest läuft unter AMSI ohne Block. Offen: Trend Micro.
 - [ ] Process Hollowing im engeren Sinn (Speicherabbild weicht von Datei ab) – braucht Speicherzugriff per Win32-API; prüfen, ob das ohne AV-Alarm machbar ist.
-  - Einschätzung: braucht `OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` auf fremde Prozesse. Genau dieses Muster werten EDRs als Credential-Theft-/Injection-Vorstufe (ASR-Regeln, Trend „Fileless“) – hohes Risiko, dass B3nHunt selbst blockiert wird. Empfehlung: nicht einbauen, bei Verdacht pe-sieve/hollows_hunter separat einsetzen.
+  - Einschätzung: braucht `OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` auf fremde Prozesse. Genau dieses Muster werten EDRs als Credential-Theft-/Injection-Vorstufe (ASR-Regeln, Trend „Fileless“) – hohes Risiko, dass CleanerFish selbst blockiert wird. Empfehlung: nicht einbauen, bei Verdacht pe-sieve/hollows_hunter separat einsetzen.
 
-- [ ] **YARA auch bei Remote-Lauf und Offline-Neuanalyse:** Bisher nur lokal (`B3nHunt.ps1`, `-not $isRemote -and -not $FromCollection`). Ein Remote-Lauf prüft dadurch schwächer, ohne dass es auffällt. Kleinste Lösung: Kandidatendateien über `\\ziel\C$\…` lokal scannen. Mindestens die Lücke in „Abdeckung und Grenzen“ ausweisen.
+- [ ] **YARA auch bei Remote-Lauf und Offline-Neuanalyse:** Bisher nur lokal (`CleanerFish.ps1`, `-not $isRemote -and -not $FromCollection`). Ein Remote-Lauf prüft dadurch schwächer, ohne dass es auffällt. Kleinste Lösung: Kandidatendateien über `\\ziel\C$\…` lokal scannen. Mindestens die Lücke in „Abdeckung und Grenzen“ ausweisen.
 - [ ] **Mehrere Rechner in einem Lauf:** `$ComputerName` als Liste, dazu eine Übersicht (Rechner → Urteil → Bericht). Damit schließt sich der Kreis „analysieren → IOCs exportieren → Netz absuchen“.
 - [ ] Anmeldungen ergänzen: TerminalServices 1149/21/25 (RDP-Spuren, auch wenn die Security-Überwachung aus ist), Anmeldungen in den Angriffsablauf als Stufe „Zugang“ aufnehmen.
 
@@ -62,7 +62,7 @@ Offene Punkte und Ideen. Beiträge willkommen.
 
 ## Betrieb
 - [x] **Exit-Code nach Urteil (2026-12-12):** 0 = unauffällig, 2 = vertiefte Analyse, 3 = neu aufsetzen (1 bleibt Fehler). Damit können RMM, geplante Aufgaben und Sammelskripte das Ergebnis auswerten, ohne das JSON zu lesen. Per Offline-Neuanalyse geprüft (0 und 3).
-- [x] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte (2026-12-12):** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\B3nHunt.ps1 -ComputerName PC01 -AlertTime '…'`. `[CmdletBinding()]` lehnt Tippfehler ab. Schalter sind bewusst nicht `[bool]` (über `-File` unbrauchbar) und werden selbst umgewandelt; sonst wäre z. B. `-RemediationMode 0` als Text wahr gewesen. Dabei gefunden und behoben: Remote-Modus scheiterte seit v1.0.0 an `-MaximumReceivedDataSizePerCommand 2GB` (Int32-Überlauf). Offen: echter Remote-Lauf gegen einen Rechner mit WinRM.
-- [x] **VirusTotal-Schlüssel nicht im Klartext (2026-12-12):** `$env:B3N_VT_KEY` als Quelle; `-VirusTotalApiKey …` wird in allen gesammelten Befehlszeilen/Texten geschwärzt. Eigene Aufrufe von `B3nHunt.ps1` (Prozess, 4688, Sysmon 1, PS-History) werden nicht mehr als Fund gewertet (sonst traf `-TargetFileName` die gemeldete Datei).
-- [ ] Website (eigenes Projekt): Download-Seite, die `Install-B3nHunt.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
+- [x] **`param()`-Block mit den Konfigurationsvariablen als Standardwerte (2026-12-12):** Die Bedienung „Variablen oben anpassen“ bleibt, zusätzlich geht `.\CleanerFish.ps1 -ComputerName PC01 -AlertTime '…'`. `[CmdletBinding()]` lehnt Tippfehler ab. Schalter sind bewusst nicht `[bool]` (über `-File` unbrauchbar) und werden selbst umgewandelt; sonst wäre z. B. `-RemediationMode 0` als Text wahr gewesen. Dabei gefunden und behoben: Remote-Modus scheiterte seit v1.0.0 an `-MaximumReceivedDataSizePerCommand 2GB` (Int32-Überlauf). Offen: echter Remote-Lauf gegen einen Rechner mit WinRM.
+- [x] **VirusTotal-Schlüssel nicht im Klartext (2026-12-12):** `$env:B3N_VT_KEY` als Quelle; `-VirusTotalApiKey …` wird in allen gesammelten Befehlszeilen/Texten geschwärzt. Eigene Aufrufe von `CleanerFish.ps1` (Prozess, 4688, Sysmon 1, PS-History) werden nicht mehr als Fund gewertet (sonst traf `-TargetFileName` die gemeldete Datei).
+- [ ] Website (eigenes Projekt): Download-Seite, die `Install-CleanerFish.ps1` und die Release-Assets ausliefert; Installer und Skripte signieren (Authenticode).
 - [ ] Optional signierte Release-Version.

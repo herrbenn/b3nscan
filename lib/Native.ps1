@@ -10,7 +10,7 @@
     Wird lokal und in der Remote-Session (WinRM) geladen. Add-Type kompiliert einmal pro Session.
 #>
 
-if (-not ('B3nHunt.Native' -as [type])) {
+if (-not ('CleanerFish.Native' -as [type])) {
     Add-Type -Language CSharp -ReferencedAssemblies 'System.Data', 'System.Xml' -TypeDefinition @'
 using System;
 using System.Data;
@@ -19,7 +19,7 @@ using System.Text;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-namespace B3nHunt
+namespace CleanerFish
 {
     public static class Native
     {

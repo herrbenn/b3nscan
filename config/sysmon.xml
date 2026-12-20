@@ -1,7 +1,7 @@
 <!--
-    sysmon.xml - schlanke Sysmon-Konfiguration fuer B3nHunt (tools\Install-Sysmon.ps1).
+    sysmon.xml - schlanke Sysmon-Konfiguration fuer CleanerFish (tools\Install-Sysmon.ps1).
 
-    Protokolliert genau die Ereignisse, die B3nHunt auswertet: 1 Prozessstart, 3 Netzwerk, 8 Remote-Thread,
+    Protokolliert genau die Ereignisse, die CleanerFish auswertet: 1 Prozessstart, 3 Netzwerk, 8 Remote-Thread,
     10 LSASS-Zugriff, 11 Datei angelegt, 13 Registry-Autostart, 15 Alternate Data Stream (MotW), 22 DNS.
     Netzwerk/DNS/Dateien nur aus Benutzer-/Temp-Pfaden und von typischen Angreifer-Werkzeugen, damit das Protokoll
     nicht in Stunden ueberlaeuft. Fuer breitere Ueberwachung eine eigene Konfiguration mit -ConfigFile verwenden.

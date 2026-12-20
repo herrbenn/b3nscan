@@ -1,13 +1,13 @@
 ﻿<#
-    B3nHunt.ps1 - Suche nach Malware-Spuren nach einem AV-Fund (DFIR-Triage fuer Windows).
+    CleanerFish.ps1 - Suche nach Malware-Spuren nach einem AV-Fund (DFIR-Triage fuer Windows).
 
     Beantwortet:
       1. Wurde die gemeldete Datei ausgefuehrt? Wenn ja: wann, durch wen, wodurch?
       2. Hat sie Persistenz oder andere schaedliche Artefakte hinterlassen?
 
     Bedienung: Variablen im Abschnitt KONFIGURATION anpassen und das Skript in einer
-    Windows PowerShell 5.1 (64 Bit) "Als Administrator" starten:  .\B3nHunt.ps1
-    Alternativ alle Werte als Parameter:  .\B3nHunt.ps1 -ComputerName PC01 -AlertTime '08.12.2026 14:30'
+    Windows PowerShell 5.1 (64 Bit) "Als Administrator" starten:  .\CleanerFish.ps1
+    Alternativ alle Werte als Parameter:  .\CleanerFish.ps1 -ComputerName PC01 -AlertTime '08.12.2026 14:30'
     Ohne Angaben wird der lokale Rechner allgemein untersucht (Rueckblick $LookbackDaysWithoutAlert Tage).
 
     Standardmaessig wird NICHTS veraendert. Bereinigung nur mit $RemediationMode = $true und Einzelbestaetigung.
@@ -15,7 +15,7 @@
 
 #region ===================================== KONFIGURATION =====================================
 # Werte hier anpassen ODER beim Start als Parameter uebergeben (Parameter haben Vorrang), z. B.:
-#   .\B3nHunt.ps1 -ComputerName PC01 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30'
+#   .\CleanerFish.ps1 -ComputerName PC01 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30'
 # Parameter ueberleben Updates; hier geaenderte Werte ueberschreibt der Installer.
 [CmdletBinding()]
 param(
@@ -245,7 +245,7 @@ $result = Invoke-B3nCollection -Config $cfg
 
     if ($RemediationMode) {
         $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')
-        $backupDir = if ($isRemote) { Join-Path (Invoke-Command -Session $session -ScriptBlock { $env:ProgramData }) "B3nHunt\Backup_$stamp" } else { Join-Path $OutputDirectory "Backup_$stamp" }
+        $backupDir = if ($isRemote) { Join-Path (Invoke-Command -Session $session -ScriptBlock { $env:ProgramData }) "CleanerFish\Backup_$stamp" } else { Join-Path $OutputDirectory "Backup_$stamp" }
         $remLog = Invoke-B3nRemediation -Analysis $analysis -MinSeverity $RemediationMinSeverity -BackupDir $backupDir -Session $session
         if (@($remLog).Count) {
             $paths = Export-B3nReport -Collection $collection -Analysis $analysis -RemediationLog $remLog -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline

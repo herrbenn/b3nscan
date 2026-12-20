@@ -1,18 +1,18 @@
-﻿# B3nHunt – Konzept
+﻿# CleanerFish – Konzept
 
 Triage-Werkzeug für einen einzelnen Windows-Rechner nach einem AV-Alarm (Defender, Sophos, ESET …). Es beantwortet zwei Fragen:
 
 1. **Wurde die gemeldete Datei ausgeführt?** Falls ja: wann, durch wen und auf welchem Weg?
 2. **Hat sie Persistenz oder andere Schadspuren hinterlassen?**
 
-B3nHunt ist ein Triage-Werkzeug, kein Ersatz für eine forensische Sicherung. Es arbeitet nur lesend, solange die Bereinigung nicht ausdrücklich eingeschaltet und jede einzelne Aktion bestätigt wird.
+CleanerFish ist ein Triage-Werkzeug, kein Ersatz für eine forensische Sicherung. Es arbeitet nur lesend, solange die Bereinigung nicht ausdrücklich eingeschaltet und jede einzelne Aktion bestätigt wird.
 
 ---
 
 ## 1. Architektur
 
 ```
-B3nHunt.ps1  (Konfiguration als Variablen oben, Prüfungen, Ablaufsteuerung)
+CleanerFish.ps1  (Konfiguration als Variablen oben, Prüfungen, Ablaufsteuerung)
    │
    ├─ Phase 1  SAMMELN    lib\Collector.ps1 + lib\Collect-*.ps1  → Sammlung (rohe Artefakte, keine Bewertung)
    │                      lokal  ODER  per WinRM auf dem Zielrechner (Code als Text übertragen,
@@ -279,7 +279,7 @@ Für **jeden** Autostart-Eintrag gilt dieselbe Kette:
 
 ## 7. Neuaufsetzen statt Bereinigen
 
-Neu aufsetzen, wenn **eine** der folgenden Bedingungen zutrifft (B3nHunt empfiehlt das automatisch, siehe 4):
+Neu aufsetzen, wenn **eine** der folgenden Bedingungen zutrifft (CleanerFish empfiehlt das automatisch, siehe 4):
 
 - Ausführung belegt **und** Persistenz vorhanden. Man weiß nie, was die Malware zusätzlich nachgeladen hat (Loader → zweite Stufe).
 - Sicherheitsfunktionen manipuliert: Defender-Ausnahmen oder -Abschaltung, Tamper-Versuch, Firewall/UAC aus, WDigest an.
@@ -296,7 +296,7 @@ Bereinigen ist vertretbar, wenn die Datei nur heruntergeladen bzw. von AV entfer
 | Werkzeug | Wofür |
 |---|---|
 | **KAPE** (Kroll) | Triage-Sicherung vor Änderungen (`!SANS_Triage`), Offline-Analyse |
-| **EZ Tools** (Eric Zimmerman): PECmd, AmcacheParser, AppCompatCacheParser, JLECmd, LECmd, MFTECmd, **SrumECmd**, EvtxECmd | Vertiefung bzw. Gegenprüfung einzelner Artefakte; SRUM ist in B3nHunt nicht umgesetzt |
+| **EZ Tools** (Eric Zimmerman): PECmd, AmcacheParser, AppCompatCacheParser, JLECmd, LECmd, MFTECmd, **SrumECmd**, EvtxECmd | Vertiefung bzw. Gegenprüfung einzelner Artefakte; SRUM ist in CleanerFish nicht umgesetzt |
 | **Sysinternals Autoruns / Sigcheck / Process Explorer** | vollständige Autostart-Inventur, Signatur- und VT-Abgleich, Live-Analyse |
 | **Hayabusa / Chainsaw** | Sigma-Regeln über alle EVTX |
 | **Volatility 3**, WinPmem | Speicheranalyse (fileless, Injektion) |

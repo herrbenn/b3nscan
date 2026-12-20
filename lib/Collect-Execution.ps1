@@ -112,7 +112,7 @@ function Get-B3nPrefetch {
     }
     $volMap = Get-B3nVolumeSerialMap
     foreach ($f in $files) {
-        try { $pf = ConvertFrom-B3nPrefetchBytes -Bytes ([B3nHunt.Native]::DecompressMam((Read-B3nFileBytes $f.FullName))) -VolumeMap $volMap }
+        try { $pf = ConvertFrom-B3nPrefetchBytes -Bytes ([CleanerFish.Native]::DecompressMam((Read-B3nFileBytes $f.FullName))) -VolumeMap $volMap }
         catch { Add-B3nCheckNote "$($f.Name): $($_.Exception.Message)"; continue }
 
         $exePath = $pf.Files | Where-Object {
@@ -294,7 +294,7 @@ function Get-B3nDeviceMap {
     $map = @{}
     foreach ($d in [IO.DriveInfo]::GetDrives()) {
         $letter = $d.Name.TrimEnd('\')
-        $dev = [B3nHunt.Native]::GetDeviceForDrive($letter)
+        $dev = [CleanerFish.Native]::GetDeviceForDrive($letter)
         if ($dev) { $map[$dev] = $letter }
     }
     return $map
@@ -745,8 +745,8 @@ function Get-B3nBrowserDownloads {
                 if (-not (Copy-B3nLockedFile $hist $copy)) { Add-B3nCheckNote "$browser/$($prof.Name): History nicht kopierbar"; continue }
                 foreach ($ext in '-wal', '-journal') { if (Test-Path -LiteralPath ($hist + $ext)) { $null = Copy-B3nLockedFile ($hist + $ext) ($copy + $ext) } }
                 try {
-                    $rows = [B3nHunt.Native]::SqliteQuery($copy, 'SELECT * FROM downloads')
-                    $chains = [B3nHunt.Native]::SqliteQuery($copy, 'SELECT id, chain_index, url FROM downloads_url_chains ORDER BY id, chain_index')
+                    $rows = [CleanerFish.Native]::SqliteQuery($copy, 'SELECT * FROM downloads')
+                    $chains = [CleanerFish.Native]::SqliteQuery($copy, 'SELECT id, chain_index, url FROM downloads_url_chains ORDER BY id, chain_index')
                 }
                 catch { Add-B3nCheckNote "$browser/$($prof.Name): $($_.Exception.Message)"; continue }
                 $urls = @{}
@@ -789,7 +789,7 @@ function Get-B3nBrowserDownloads {
             if (-not (Copy-B3nLockedFile $db $copy)) { Add-B3nCheckNote "Firefox/$($prof.Name): places.sqlite nicht kopierbar"; continue }
             if (Test-Path -LiteralPath "$db-wal") { $null = Copy-B3nLockedFile "$db-wal" "$copy-wal" }
             try {
-                $rows = [B3nHunt.Native]::SqliteQuery($copy, "SELECT p.url AS url, a.content AS dest, a.dateAdded AS added FROM moz_annos a JOIN moz_anno_attributes n ON a.anno_attribute_id = n.id JOIN moz_places p ON a.place_id = p.id WHERE n.name = 'downloads/destinationFileURI'")
+                $rows = [CleanerFish.Native]::SqliteQuery($copy, "SELECT p.url AS url, a.content AS dest, a.dateAdded AS added FROM moz_annos a JOIN moz_anno_attributes n ON a.anno_attribute_id = n.id JOIN moz_places p ON a.place_id = p.id WHERE n.name = 'downloads/destinationFileURI'")
             }
             catch { Add-B3nCheckNote "Firefox/$($prof.Name): $($_.Exception.Message)"; continue }
             foreach ($row in $rows.Rows) {

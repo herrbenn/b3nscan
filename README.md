@@ -1,8 +1,8 @@
-# B3nScan
+# CleanerFish
 
 Deutsch | [English](README.en.md)
 
-DFIR-Triage für Windows nach einem AV-Alarm. B3nHunt beantwortet für **eine gemeldete Datei** (Pfad, SHA256 und/oder Dateiname):
+DFIR-Triage für Windows nach einem AV-Alarm. CleanerFish beantwortet für **eine gemeldete Datei** (Pfad, SHA256 und/oder Dateiname):
 
 1. **Wurde sie ausgeführt?** Wann, von wem und wodurch (Prefetch, BAM, UserAssist, 4688/Sysmon, PowerShell-Logs, LNK/JumpLists, Amcache/Shimcache …)?
 2. **Hat sie Persistenz oder andere Schadspuren hinterlassen?** (Run-Keys, Aufgaben inkl. versteckter, Dienste, WMI, COM, IFEO/Winlogon, Office, Browser-Erweiterungen, Defender-Ausnahmen, Konten, hosts/Proxy …)
@@ -21,10 +21,10 @@ Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertieft
 ## Bedienung
 
 1. Ordner auf den Analyse- oder Zielrechner kopieren (z. B. vom USB-Stick).
-2. `B3nHunt.ps1` öffnen und den Block **KONFIGURATION** oben anpassen **oder** dieselben Namen beim Start als Parameter übergeben (Parameter überstehen Updates, im Skript geänderte Werte nicht). Schalter nehmen `1`/`0` oder `$true`/`$false`:
+2. `CleanerFish.ps1` öffnen und den Block **KONFIGURATION** oben anpassen **oder** dieselben Namen beim Start als Parameter übergeben (Parameter überstehen Updates, im Skript geänderte Werte nicht). Schalter nehmen `1`/`0` oder `$true`/`$false`:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30' -AllowVssCopy 0
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CleanerFish.ps1 -TargetFileName 'rechnung.pdf.exe' -AlertTime '08.12.2026 14:30' -AllowVssCopy 0
    ```
 
 
@@ -53,10 +53,10 @@ Das Ergebnis ist ein HTML-Bericht mit Urteil, Empfehlung (Bereinigung / Vertieft
 3. PowerShell **als Administrator** starten:
 
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CleanerFish.ps1
    ```
 
-4. Bericht öffnen: `Reports\B3nHunt_<Rechner>_<Zeit>.html`. Zuerst „Zusammenfassung“ lesen, danach „Grenzen dieser Untersuchung“: Was dort als nicht verfügbar steht, ist **nicht** geprüft.
+4. Bericht öffnen: `Reports\CleanerFish_<Rechner>_<Zeit>.html`. Zuerst „Zusammenfassung“ lesen, danach „Grenzen dieser Untersuchung“: Was dort als nicht verfügbar steht, ist **nicht** geprüft.
 
 Ohne jede Zielangabe läuft eine allgemeine Kompromittierungsprüfung der letzten 7 Tage.
 
@@ -64,7 +64,7 @@ Exit-Code (für RMM, geplante Aufgaben, Sammelskripte): `0` unauffällig, `2` Ve
 
 ## Bereinigung (optional)
 
-Mit `$RemediationMode = $true` bietet B3nHunt nach dem Bericht für jeden Fund ab `$RemediationMinSeverity` eine passende Aktion an. **Jede Aktion wird einzeln mit `j` bestätigt**; Enter bedeutet Nein. Vorher wird gesichert:
+Mit `$RemediationMode = $true` bietet CleanerFish nach dem Bericht für jeden Fund ab `$RemediationMinSeverity` eine passende Aktion an. **Jede Aktion wird einzeln mit `j` bestätigt**; Enter bedeutet Nein. Vorher wird gesichert:
 
 | Aktion | Sicherung |
 |---|---|
@@ -75,11 +75,11 @@ Mit `$RemediationMode = $true` bietet B3nHunt nach dem Bericht für jeden Fund a
 | Datei in Quarantäne verschieben (`.b3nq` + JSON-Metadaten) | die Datei selbst |
 | Defender-Ausnahme entfernen | JSON |
 
-Sicherungen liegen in `Reports\Backup_<Zeit>` (remote: `%ProgramData%\B3nHunt\Backup_<Zeit>` auf dem Ziel). Laufende Prozesse beendet B3nHunt nicht; dafür steht ein Hinweis im Bericht. Bei Empfehlung **Neuaufsetzen** ersetzt eine Bereinigung das Neuaufsetzen nicht.
+Sicherungen liegen in `Reports\Backup_<Zeit>` (remote: `%ProgramData%\CleanerFish\Backup_<Zeit>` auf dem Ziel). Laufende Prozesse beendet CleanerFish nicht; dafür steht ein Hinweis im Bericht. Bei Empfehlung **Neuaufsetzen** ersetzt eine Bereinigung das Neuaufsetzen nicht.
 
 ## Sysmon installieren (optional, vorab)
 
-Sysmon protokolliert Prozessstarts mit Befehlszeile und Hash, Netzwerk, DNS, LSASS-Zugriffe und Autostart-Änderungen – die stärksten Belege, die B3nHunt auswerten kann. Es zeichnet nur **ab der Installation** auf, gehört also vorab auf alle Rechner, nicht erst nach dem Alarm.
+Sysmon protokolliert Prozessstarts mit Befehlszeile und Hash, Netzwerk, DNS, LSASS-Zugriffe und Autostart-Änderungen – die stärksten Belege, die CleanerFish auswerten kann. Es zeichnet nur **ab der Installation** auf, gehört also vorab auf alle Rechner, nicht erst nach dem Alarm.
 
 ```powershell
 .\tools\Install-Sysmon.ps1                                   # lädt Sysmon von Sysinternals, prüft die Microsoft-Signatur
@@ -87,7 +87,7 @@ Sysmon protokolliert Prozessstarts mit Befehlszeile und Hash, Netzwerk, DNS, LSA
 .\tools\Install-Sysmon.ps1 -ZipPath .\Sysmon.zip             # offline
 ```
 
-Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/13/15/22, die B3nHunt liest. Ist Sysmon schon installiert, wird nur die Konfiguration aktualisiert. Das Protokoll wird auf 256 MB vergrößert. Mit der Installation wird die Sysinternals-Lizenz akzeptiert. Auf einem Rechner, der gerade untersucht wird, **erst B3nHunt laufen lassen**: Die Installation hinterlässt selbst Dienst- und Registry-Spuren. Deinstallation: `Sysmon64.exe -u`.
+Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/13/15/22, die CleanerFish liest. Ist Sysmon schon installiert, wird nur die Konfiguration aktualisiert. Das Protokoll wird auf 256 MB vergrößert. Mit der Installation wird die Sysinternals-Lizenz akzeptiert. Auf einem Rechner, der gerade untersucht wird, **erst CleanerFish laufen lassen**: Die Installation hinterlässt selbst Dienst- und Registry-Spuren. Deinstallation: `Sysmon64.exe -u`.
 
 ## Allowlist
 
@@ -116,7 +116,7 @@ Ohne Adminrechte meldet der Rauchtest einige Quellen erwartungsgemäß als gespe
 ## Struktur
 
 ```
-B3nHunt.ps1              Einstieg + Konfiguration
+CleanerFish.ps1              Einstieg + Konfiguration
 lib\                     Native, Common, Collector, Collect-Execution/-Persistence/-System, Analyze, Report, Remediate
 config\allowlist.json    Allowlist
 docs\KONZEPT.md          Architektur, Checkliste, Scoring, Bericht, Grenzen, Neuaufsetzen vs. Bereinigen
@@ -128,8 +128,8 @@ tests\Selftest.ps1       Selbsttest
 Als Administrator:
 
 ```powershell
-.\tools\Install-B3nHunt.ps1            # neueste Version nach %ProgramFiles%\B3nHunt
-.\tools\Install-B3nHunt.ps1 -WithYara  # zusaetzlich YARA-Regeln und yara64.exe
+.\tools\Install-CleanerFish.ps1            # neueste Version nach %ProgramFiles%\CleanerFish
+.\tools\Install-CleanerFish.ps1 -WithYara  # zusaetzlich YARA-Regeln und yara64.exe
 ```
 
-Der Installer prueft jede Datei per SHA256 und bricht bei Abweichung ab. Bei Updates bleiben `config\allowlist.json` und `config\ioc-hashes.txt` erhalten; die alte `B3nHunt.ps1` wird als `B3nHunt.ps1.bak` gesichert. Release bauen: `.\tools\Build-Release.ps1 -Version x.y.z`.
+Der Installer prueft jede Datei per SHA256 und bricht bei Abweichung ab. Bei Updates bleiben `config\allowlist.json` und `config\ioc-hashes.txt` erhalten; die alte `CleanerFish.ps1` wird als `CleanerFish.ps1.bak` gesichert. Release bauen: `.\tools\Build-Release.ps1 -Version x.y.z`.

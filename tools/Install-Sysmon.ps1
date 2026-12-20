@@ -1,12 +1,12 @@
 ﻿<#
-    Install-Sysmon.ps1 - installiert Microsoft Sysmon mit der B3nHunt-Konfiguration (config\sysmon.xml) oder einer eigenen.
+    Install-Sysmon.ps1 - installiert Microsoft Sysmon mit der CleanerFish-Konfiguration (config\sysmon.xml) oder einer eigenen.
 
     Wozu: Sysmon protokolliert Prozessstarts mit Befehlszeile und SHA256, Netzwerk, DNS, LSASS-Zugriffe und
-    Autostart-Aenderungen. B3nHunt wertet diese Ereignisse aus (Sysmon 1/3/8/10/11/13/15/22).
+    Autostart-Aenderungen. CleanerFish wertet diese Ereignisse aus (Sysmon 1/3/8/10/11/13/15/22).
     Sysmon wirkt nur fuer die ZUKUNFT: Was vor der Installation geschah, zeichnet es nicht auf. Am besten vorab auf
     allen Rechnern einrichten, nicht erst nach dem Alarm.
 
-    Auf einem Rechner, der gerade untersucht wird, ERST B3nHunt laufen lassen: Die Installation erzeugt selbst
+    Auf einem Rechner, der gerade untersucht wird, ERST CleanerFish laufen lassen: Die Installation erzeugt selbst
     Dienst-, Treiber- und Registry-Spuren (7045, Sysmon-Dienst) im Untersuchungszeitraum.
 
     Ablauf: Sysmon.zip von download.sysinternals.com laden (oder -ZipPath offline), Authenticode-Signatur von
@@ -22,7 +22,7 @@
       .\tools\Install-Sysmon.ps1 -ZipPath .\Sysmon.zip                 (offline)
 #>
 param(
-    [string]$ConfigFile = '',                      # leer = config\sysmon.xml von B3nHunt
+    [string]$ConfigFile = '',                      # leer = config\sysmon.xml von CleanerFish
     [string]$ZipPath = '',                         # leer = von download.sysinternals.com laden
     [ValidateRange(64, 4096)][int]$LogSizeMB = 256
 )
@@ -43,7 +43,7 @@ function Assert-B3nMicrosoftSignature {
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) { throw 'Administratorrechte erforderlich (PowerShell als Administrator starten).' }
-if (-not [Environment]::Is64BitOperatingSystem) { throw 'Nur fuer 64-Bit-Windows (wie B3nHunt).' }
+if (-not [Environment]::Is64BitOperatingSystem) { throw 'Nur fuer 64-Bit-Windows (wie CleanerFish).' }
 
 # Arbeitsordner nur fuer Administratoren/SYSTEM, mit diesen Rechten angelegt (keine Luecke zwischen Anlegen und ACL).
 # %TEMP% gehoert dem Benutzer: Ein nicht erhoehter Prozess desselben Kontos koennte dort die EXE zwischen
@@ -64,7 +64,7 @@ if (-not (Test-Path -LiteralPath $ConfigFile -PathType Leaf)) { throw "Konfigura
 $ConfigSource = (Resolve-Path -LiteralPath $ConfigFile).Path
 
 $exeName = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Sysmon64a.exe' } else { 'Sysmon64.exe' }
-$work = Join-Path $env:ProgramData ('B3nHunt_sysmon_' + [IO.Path]::GetRandomFileName())
+$work = Join-Path $env:ProgramData ('CleanerFish_sysmon_' + [IO.Path]::GetRandomFileName())
 New-B3nAdminOnlyDir $work
 try {
     # Konfiguration erst im geschuetzten Ordner pruefen und genau diese Kopie an Sysmon uebergeben.

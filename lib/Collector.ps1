@@ -28,7 +28,7 @@ function Invoke-B3nCollection {
         throw '64-Bit-PowerShell erforderlich: in 32-Bit-Prozessen leitet Windows Registry- und System32-Zugriffe um (WOW64), Ergebnisse waeren falsch.'
     }
 
-    $script:B3nWorkDir = Join-Path $env:TEMP ('B3nHunt_' + [guid]::NewGuid().ToString('N').Substring(0, 10))
+    $script:B3nWorkDir = Join-Path $env:TEMP ('CleanerFish_' + [guid]::NewGuid().ToString('N').Substring(0, 10))
     $null = New-Item -ItemType Directory -Path $script:B3nWorkDir -Force
     Write-B3nLog "Sammlung startet auf $env:COMPUTERNAME (Fenster $($Config.WindowStartUtc.ToString('u')) bis $($Config.WindowEndUtc.ToString('u')))"
 

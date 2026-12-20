@@ -1,5 +1,5 @@
 YARA-Regeldateien (*.yar, *.yara, auch in Unterordnern) hier ablegen.
-Sie werden nur genutzt, wenn yara64.exe in tools\ liegt oder $YaraExe in B3nHunt.ps1 gesetzt ist
+Sie werden nur genutzt, wenn yara64.exe in tools\ liegt oder $YaraExe in CleanerFish.ps1 gesetzt ist
 (Download: https://github.com/VirusTotal/yara/releases, Datei yara-*-win64.zip, yara64.exe nach tools\ kopieren).
 Gescannt werden nur auffaellige Dateien und Dateien in Benutzer-/Fremdpfaden; ein Treffer gibt +60 Punkte.
 Regeln mit externen Variablen (filename, filepath, extension ...) werden nicht unterstuetzt.

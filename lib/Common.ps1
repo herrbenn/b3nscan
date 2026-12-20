@@ -26,7 +26,7 @@
       Remediation  Hinweis fuer den Remediation-Modus (Typ + Parameter) oder $null
 #>
 
-$script:B3nVersion = '1.0.1'
+$script:B3nVersion = '1.1.0'
 
 # Erweiterungen, die als ausfuehrbar oder als typischer Malware-Traeger gelten.
 $script:B3nInterestingExtensions = @(
@@ -130,14 +130,14 @@ function Invoke-B3nCheck {
 
 # ------------------------------------------------------------------------------------------- Artefakt
 
-# Aufruf von B3nHunt selbst: "-TargetFileName rechnung.pdf.exe" im eigenen Aufruf darf nicht als Bezug zur gemeldeten Datei zaehlen.
+# Aufruf von CleanerFish selbst: "-TargetFileName rechnung.pdf.exe" im eigenen Aufruf darf nicht als Bezug zur gemeldeten Datei zaehlen.
 # Solche Funde werden NICHT verworfen, sie erhalten nur 'SelfInvocation' und keinen Namens-/Textabgleich mit der Datei.
-# Pfad, Muster, Signatur und Hash werden weiter bewertet - eine Malware namens B3nHunt.ps1 bleibt so sichtbar.
+# Pfad, Muster, Signatur und Hash werden weiter bewertet - eine Malware namens CleanerFish.ps1 bleibt so sichtbar.
 function Test-B3nSelfCommand {
     param([string]$CommandLine, [string]$Image)
     # Nur PowerShell als ausfuehrendes Programm (leer = History-Zeile ohne Programmangabe).
     if ($Image -and (Get-B3nLeafName $Image) -notin 'powershell.exe', 'pwsh.exe') { return $false }
-    return [bool]($CommandLine -match '(?i)(^|[\s"''\\/&])B3nHunt\.ps1\b')
+    return [bool]($CommandLine -match '(?i)(^|[\s"''\\/&])CleanerFish\.ps1\b')
 }
 
 # -VirusTotalApiKey (auch abgekuerzt bis -VirusTotalA) samt Wert schwaerzen, dazu die Werte aus $script:B3nSecrets
@@ -260,7 +260,7 @@ function Get-B3nRegKey {
         return [pscustomobject]@{
             Hive         = $Hive
             Path         = $Path
-            LastWriteUtc = [B3nHunt.Native]::GetKeyLastWriteUtc($key)
+            LastWriteUtc = [CleanerFish.Native]::GetKeyLastWriteUtc($key)
             Values       = $values
             SubKeys      = $subKeys
         }

@@ -1,5 +1,5 @@
 ﻿<#
-    Selftest.ps1 - Selbsttest von B3nHunt (ohne Administratorrechte lauffaehig).
+    Selftest.ps1 - Selbsttest von CleanerFish (ohne Administratorrechte lauffaehig).
 
     Prueft: Syntax/Kodierung aller Skripte, Vollstaendigkeit der Bewertungsregeln, Parser (Prefetch inkl. MAM-Kompression,
     Shimcache, UserAssist, ROT13), Befehlszeilen-/Pfadlogik, Scoring/Urteil, Berichtsexport (HTML-Encoding, CSP-Hash,
@@ -155,9 +155,9 @@ try {
         [byte[]](0x4D, 0x41, 0x4D, 0x04) | ForEach-Object -Begin { $i = 0 } -Process { $mam[$i++] = $_ }
         [BitConverter]::GetBytes([uint32]$pfBytes.Length).CopyTo($mam, 4)
         [Array]::Copy($dst, 0, $mam, 8, $final)
-        $out = [B3nHunt.Native]::DecompressMam($mam)
+        $out = [CleanerFish.Native]::DecompressMam($mam)
         $out.Length -eq $pfBytes.Length -and [Convert]::ToBase64String($out) -eq [Convert]::ToBase64String($pfBytes) -and
-        ([B3nHunt.Native]::DecompressMam($pfBytes)).Length -eq $pfBytes.Length
+        ([CleanerFish.Native]::DecompressMam($pfBytes)).Length -eq $pfBytes.Length
     }
 
     # ===================================================================================== Befehlszeilen, Pfade, Muster
@@ -421,7 +421,7 @@ try {
         $lan.Severity -eq 'Info' -and @($loc.Flags) -contains 'NetworkLogonLocalAccount' -and $loc.Severity -eq 'Info'
     }
     Assert-B3n 'Eigener Aufruf: kein Dateibezug, aber nicht verworfen; VT-Schluessel geschwaerzt' {
-        $own = 'powershell.exe -File "C:\Program Files\B3nHunt\B3nHunt.ps1" -TargetFileName rechnung.pdf.exe -VirusTotalApiKey abc123'
+        $own = 'powershell.exe -File "C:\Program Files\CleanerFish\CleanerFish.ps1" -TargetFileName rechnung.pdf.exe -VirusTotalApiKey abc123'
         $other = 'powershell.exe -File C:\x\run.ps1 -TargetFileName rechnung.pdf.exe'
         $t = [pscustomobject]@{ Defined = $true; Paths = @(); Names = @('rechnung.pdf.exe'); Sha256 = @(); Sha1 = @() }
         $aOwn = New-B3nArtifact -Check T -Category Execution -CommandLine $own -Details @{ ParentCommandLine = "x -VirusTotalApiKey abc123" }
@@ -433,13 +433,13 @@ try {
         $script:B3nSecrets = @('geheimer-schluessel-123')
         $lit = Hide-B3nSecret 'Key geheimer-schluessel-123 im Text'
         $script:B3nSecrets = @()
-        (Test-B3nSelfCommand $own) -and (Test-B3nSelfCommand '.\B3nHunt.ps1 -AlertTime x') -and -not (Test-B3nSelfCommand 'powershell -File C:\x\NotB3nHunt.ps1') -and
-        (Test-B3nKeepProcess 'C:\Users\bob\AppData\B3nHunt.exe' $own '') -and @($aOwn.Flags) -contains 'SelfInvocation' -and
+        (Test-B3nSelfCommand $own) -and (Test-B3nSelfCommand '.\CleanerFish.ps1 -AlertTime x') -and -not (Test-B3nSelfCommand 'powershell -File C:\x\NotCleanerFish.ps1') -and
+        (Test-B3nKeepProcess 'C:\Users\bob\AppData\CleanerFish.exe' $own '') -and @($aOwn.Flags) -contains 'SelfInvocation' -and
         $null -eq (Get-B3nArtifactTargetMatch -Artifact $aOwn -Target $t) -and $null -ne (Get-B3nArtifactTargetMatch -Artifact $aOther -Target $t) -and
         $aOwn.CommandLine -notmatch 'abc123' -and $aOwn.Details['ParentCommandLine'] -notmatch 'abc123' -and $lit -eq 'Key [entfernt] im Text' -and
         (Hide-B3nSecret "x -VirusTotalA 'k e y'") -eq 'x -VirusTotalA [entfernt]' -and (Hide-B3nSecret 'x -VirusTotalMaxLookups 5') -eq 'x -VirusTotalMaxLookups 5'
     }
-    Assert-B3n 'Sysmon-Konfiguration: gueltiges XML, SHA256, alle von B3nHunt gelesenen Ereignistypen' {
+    Assert-B3n 'Sysmon-Konfiguration: gueltiges XML, SHA256, alle von CleanerFish gelesenen Ereignistypen' {
         $sx = [xml][IO.File]::ReadAllText((Join-Path $root 'config\sysmon.xml'))
         $types = @($sx.Sysmon.EventFiltering.RuleGroup | ForEach-Object { $_.ChildNodes | Where-Object { $_.NodeType -eq 'Element' } | ForEach-Object { $_.LocalName } })
         $sx.Sysmon.HashAlgorithms -match 'SHA256' -and
@@ -571,9 +571,9 @@ try {
     # ===================================================================================== SQLite (winsqlite3.dll)
     Assert-B3n 'SQLite: Typen INTEGER/TEXT/BLOB/REAL/NULL' {
         $db = Join-Path $tmp 'test.sqlite'
-        $null = [B3nHunt.Native]::SqliteQueryCreate($db, 'CREATE TABLE t(a INTEGER, b TEXT, c BLOB, d REAL)')
-        $null = [B3nHunt.Native]::SqliteQuery($db, "INSERT INTO t VALUES(5, 'x''y', X'0102', 1.5)")
-        $tbl = [B3nHunt.Native]::SqliteQuery($db, 'SELECT a, b, c, d, NULL AS a FROM t')
+        $null = [CleanerFish.Native]::SqliteQueryCreate($db, 'CREATE TABLE t(a INTEGER, b TEXT, c BLOB, d REAL)')
+        $null = [CleanerFish.Native]::SqliteQuery($db, "INSERT INTO t VALUES(5, 'x''y', X'0102', 1.5)")
+        $tbl = [CleanerFish.Native]::SqliteQuery($db, 'SELECT a, b, c, d, NULL AS a FROM t')
         $r = $tbl.Rows[0]
         $tbl.Rows.Count -eq 1 -and $r['a'] -is [long] -and $r['a'] -eq 5 -and $r['b'] -eq "x'y" -and ($r['c'] -is [byte[]]) -and $r['c'].Length -eq 2 -and
         $r['d'] -eq 1.5 -and $tbl.Columns.Count -eq 5
@@ -582,7 +582,7 @@ try {
     # ===================================================================================== Bereinigung (nur eigener Benutzer/TEMP)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $self = [pscustomobject]@{ Sid = $sid; User = $env:USERNAME; ProfilePath = $env:USERPROFILE; Root = $sid; ClassesRoot = "$($sid)_Classes"; HiveFile = $null; ClassesFile = $null; Mode = 'Live'; Note = ''; IsSystem = $false }
-    $sub = 'Software\B3nHuntSelftest_' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+    $sub = 'Software\CleanerFishSelftest_' + [guid]::NewGuid().ToString('N').Substring(0, 6)
     $backupDir = Join-Path $tmp 'backup'
     try {
         $null = New-Item -Path "HKCU:\$sub" -Force
