@@ -19,7 +19,7 @@ param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'CleanerFish'),
     [switch]$WithYara,
     [string]$ZipPath,
-    [string]$Repo = 'herrbenn/b3nscan'
+    [string]$Repo = 'herrbenn/cleanerfish'
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

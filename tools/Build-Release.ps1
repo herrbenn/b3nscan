@@ -27,6 +27,8 @@ function New-B3nZip {
             New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
             Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
         }
+        # Lokale Werkzeugdaten (.claude-flow, .swarm ...) nie mit ausliefern.
+        Get-ChildItem -LiteralPath $stage -Recurse -Directory -Force | Where-Object { $_.Name -like '.*' -and (Test-Path -LiteralPath $_.FullName) } | Remove-Item -Recurse -Force
         $zip = Join-Path $OutDir $Name
         if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
         Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
