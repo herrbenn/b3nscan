@@ -121,6 +121,8 @@ The bundled `config\sysmon.xml` is lean and covers exactly the events CleanerFis
 - `config\ioc-drivers.txt`: hashes of known malicious (critical) and vulnerable (suspicious) drivers. Empty at first; `.\tools\Update-Drivers.ps1` downloads the current list from loldrivers.io.
 - Root certificates outside Microsoft's list are reported: "Suspicious" if added inside the time window or if their private key is on the machine (this includes developer certificates such as `localhost`), otherwise "Info".
 - Documents, Desktop, Pictures and OneDrive are searched for ransom notes and mass-appended file extensions (file names only, no contents).
+- Connected USB storage devices are listed with serial number and times. For each browser profile the report lists the websites with saved credentials (host names only, no user names or passwords).
+- `-BaselineFile <earlier report.json>` marks new autostarts, files and settings as "NEU" and downgrades known ones. Critical findings, findings about the reported file and events (execution, logons) are never downgraded. Create the baseline on a clean machine.
 - On Windows 11 (22H2 and later) the PCA files (`C:\Windows\appcompat\pca`) are read as additional execution evidence.
 - `config\yara\`: YARA rules (`*.yar`, `*.yara`), used when `tools\yara64.exe` exists (download from [VirusTotal/yara releases](https://github.com/VirusTotal/yara/releases)). Included: 322 rule files from [Neo23x0/signature-base](https://github.com/Neo23x0/signature-base) under the Detection Rule License 1.1. Only suspicious files and files in user paths are scanned; a match adds 60 points.
 

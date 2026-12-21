@@ -589,6 +589,86 @@ function Get-B3nRansomTraces {
     catch { Add-B3nCheckNote "Schattenkopien nicht abfragbar: $($_.Exception.Message)" }
 }
 
+# ------------------------------------------------------------------------------------------- USB-Speicher
+
+function Get-B3nUsbDevices {
+    $base = 'SYSTEM\CurrentControlSet\Enum\USBSTOR'
+    $root = Get-B3nRegKey HKLM $base
+    if (-not $root) { return }   # nie ein USB-Speicher angeschlossen
+    $props = @{ DEVPKEY_Device_FirstInstallDate = 'Erstmals angeschlossen'; DEVPKEY_Device_LastRemovalDate = 'Zuletzt entfernt' }
+    foreach ($class in @($root.SubKeys)) {
+        foreach ($serial in @((Get-B3nRegKey HKLM "$base\$class").SubKeys)) {
+            if (-not $serial) { continue }
+            $k = Get-B3nRegKey HKLM "$base\$class\$serial"
+            $name = [string](Get-B3nFirst (Get-B3nRegValue $k 'FriendlyName') $class)
+            $dates = @{}
+            try {
+                foreach ($d in Get-PnpDeviceProperty -InstanceId "USBSTOR\$class\$serial" -KeyName (@('DEVPKEY_Device_LastArrivalDate') + @($props.Keys)) -ErrorAction Stop) {
+                    if ($d.Data -is [datetime]) { $dates[$d.KeyName] = $d.Data }
+                }
+            }
+            catch { Add-B3nCheckNote "Geraetezeiten nicht lesbar ($name): $($_.Exception.Message)" -Partial }
+            $last = $dates['DEVPKEY_Device_LastArrivalDate']
+            $extra = @(foreach ($key in $props.Keys) { if ($dates[$key]) { New-B3nTime $dates[$key] $props[$key] } })
+            New-B3nArtifact -Check 'USB' -Category System -Title "USB-Speicher: $name" -Name $name -Flags 'UsbStorage' `
+                -Time $(if ($last) { $last } else { $k.LastWriteUtc }) -TimeKind $(if ($last) { 'Zuletzt angeschlossen' } else { 'Schluessel zuletzt geaendert' }) `
+                -ExtraTimes $extra -Location "HKLM\$base\$class\$serial" -Details @{ Seriennummer = ($serial -replace '&\d+$', '') }
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Gespeicherte Zugangsdaten
+
+# Nur Hostnamen. Benutzernamen und Kennwoerter werden weder abgefragt noch gespeichert.
+function Get-B3nLoginHosts {
+    param([string[]]$Urls)
+    @(foreach ($u in $Urls) {
+            $uri = $null
+            if ([Uri]::TryCreate([string]$u, [UriKind]::Absolute, [ref]$uri) -and $uri.Host) { $uri.Host.ToLowerInvariant() }
+        }) | Sort-Object -Unique
+}
+
+function New-B3nLoginArtifact {
+    param($User, [string]$Browser, [string]$Profile, [string]$File, [string[]]$Urls, [bool]$Cookies)
+    if (-not @($Urls).Count) { return }
+    $hosts = @(Get-B3nLoginHosts $Urls)
+    New-B3nArtifact -Check 'StoredLogins' -Category System -Title "Gespeicherte Zugangsdaten: $Browser ($Profile), $(@($Urls).Count) fuer $($hosts.Count) Webseiten" -Name "$Browser/$Profile" `
+        -User $User.User -Location $File -Flags 'StoredLogins' `
+        -Details @{ Webseiten = $hosts; Anzahl = @($Urls).Count; CookiesVorhanden = $Cookies; Hinweis = 'Bei Verdacht auf Schadcode: Kennwoerter dieser Webseiten von einem sauberen Geraet aus aendern und Sitzungen abmelden.' }
+}
+
+function Get-B3nStoredLogins {
+    $i = 0
+    foreach ($u in Get-B3nUserProfiles) {
+        foreach ($browser in $script:B3nChromiumRoots.Keys) {
+            $root = Join-Path $u.ProfilePath $script:B3nChromiumRoots[$browser]
+            if (-not (Test-Path -LiteralPath $root)) { continue }
+            foreach ($prof in Get-B3nChildItem -LiteralPath $root -Directory) {
+                $db = Join-Path $prof.FullName 'Login Data'
+                if (-not ([IO.File]::Exists($db))) { continue }
+                $i++
+                $copy = Join-Path $script:B3nWorkDir "login_$i.db"
+                if (-not (Copy-B3nLockedFile $db $copy)) { Add-B3nCheckNote "$browser/$($prof.Name): 'Login Data' nicht kopierbar" -Partial; continue }
+                foreach ($ext in '-wal', '-journal') { if (Test-Path -LiteralPath ($db + $ext)) { $null = Copy-B3nLockedFile ($db + $ext) ($copy + $ext) } }
+                try { $rows = [CleanerFish.Native]::SqliteQuery($copy, 'SELECT origin_url FROM logins WHERE blacklisted_by_user = 0') }
+                catch { Add-B3nCheckNote "$browser/$($prof.Name): $($_.Exception.Message)" -Partial; continue }
+                $cookies = [IO.File]::Exists((Join-Path $prof.FullName 'Network\Cookies'))
+                New-B3nLoginArtifact -User $u -Browser $browser -Profile $prof.Name -File $db -Cookies $cookies -Urls @(foreach ($r in $rows.Rows) { [string]$r['origin_url'] })
+            }
+        }
+        $ff = Join-Path $u.ProfilePath 'AppData\Roaming\Mozilla\Firefox\Profiles'
+        if (-not (Test-Path -LiteralPath $ff)) { continue }
+        foreach ($prof in Get-B3nChildItem -LiteralPath $ff -Directory) {
+            $file = Join-Path $prof.FullName 'logins.json'
+            if (-not ([IO.File]::Exists($file))) { continue }
+            try { $json = [Text.Encoding]::UTF8.GetString((Read-B3nFileBytes -Path $file)) | ConvertFrom-Json }
+            catch { Add-B3nCheckNote "Firefox/$($prof.Name): logins.json nicht lesbar" -Partial; continue }
+            New-B3nLoginArtifact -User $u -Browser 'Firefox' -Profile $prof.Name -File $file -Cookies ([IO.File]::Exists((Join-Path $prof.FullName 'cookies.sqlite'))) `
+                -Urls @($json.logins | ForEach-Object { [string]$_.hostname })
+        }
+    }
+}
+
 # ------------------------------------------------------------------------------------------- Hosts, Proxy, DNS
 
 function Get-B3nNetworkConfig {

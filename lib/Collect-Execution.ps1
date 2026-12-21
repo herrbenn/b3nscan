@@ -762,8 +762,10 @@ function Get-B3nRowValue {
 # Chromium speichert Zeiten als Mikrosekunden seit 1601-01-01 (= FILETIME / 10).
 function ConvertFrom-B3nWebkitTime { param($Value) if ($Value -and [long]$Value -gt 0) { return ConvertFrom-B3nFileTime ([long]$Value * 10) } return $null }
 
+$script:B3nChromiumRoots = [ordered]@{ 'Chrome' = 'AppData\Local\Google\Chrome\User Data'; 'Edge' = 'AppData\Local\Microsoft\Edge\User Data'; 'Brave' = 'AppData\Local\BraveSoftware\Brave-Browser\User Data'; 'Vivaldi' = 'AppData\Local\Vivaldi\User Data' }
+
 function Get-B3nBrowserDownloads {
-    $chromium = [ordered]@{ 'Chrome' = 'AppData\Local\Google\Chrome\User Data'; 'Edge' = 'AppData\Local\Microsoft\Edge\User Data'; 'Brave' = 'AppData\Local\BraveSoftware\Brave-Browser\User Data'; 'Vivaldi' = 'AppData\Local\Vivaldi\User Data' }
+    $chromium = $script:B3nChromiumRoots
     $i = 0
     foreach ($u in Get-B3nUserProfiles) {
         foreach ($browser in $chromium.Keys) {

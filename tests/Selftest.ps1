@@ -382,6 +382,26 @@ try {
         $r = @{}; foreach ($f in (Invoke-B3nAnalysis -Collection $dc -IocDriverFile $list).Findings) { $r[$f.Title] = $f.Severity }
         $m.Count -eq 3 -and $r['bad'] -eq 'Kritisch' -and $r['old'] -eq 'Verdaechtig'
     }
+    Assert-B3n 'Zugangsdaten: nur Hostnamen, keine Pfade oder Benutzer' {
+        $h = @(Get-B3nLoginHosts @('https://user:pw@Shop.example/login?x=1', 'https://shop.example/', 'http://bank.example:8080/a', 'kein url', ''))
+        ($h -join ',') -eq 'bank.example,shop.example'
+    }
+    Assert-B3n 'Baseline: Bekanntes abgestuft, Neues und Geaendertes markiert, Kritisches und Ereignisse bleiben' {
+        $mk = {
+            param($extra)
+            [pscustomobject]@{ Meta = $coll.Meta; Target = [pscustomobject]@{ Defined = $false; Paths = @(); Names = @(); Sha256 = @(); Sha1 = @() }; Environment = $null; Users = @($me); Coverage = @(); Log = @(); Artifacts = @(
+                    (New-B3nArtifact -Check 'RunKey' -Category Persistence -Title 'bekannt' -Name 'a' -CommandLine 'a' -Flags 'LogonScriptEnv')
+                    (New-B3nArtifact -Check 'IFEO' -Category Persistence -Title 'kritisch' -Name 'b' -CommandLine 'b' -Flags 'IFEOAccessibility')
+                    (New-B3nArtifact -Check 'Event4624' -Category System -Title 'anmeldung' -Name 'c' -Flags 'LogonFromPublicIp')
+                    (New-B3nArtifact -Check 'RunKey' -Category Persistence -Title 'getauscht' -Name 'd' -CommandLine 'd' -Flags 'LogonScriptEnv' -Sha256 $extra)) }
+        }
+        $first = & $mk ('1' * 64)
+        $file = Join-Path $tmp 'baseline.json'
+        Export-B3nJson -Collection $first -Analysis (Invoke-B3nAnalysis -Collection $first) -Path $file
+        $r = @((Invoke-B3nAnalysis -Collection (& $mk ('2' * 64)) -BaselineFile $file).Findings)
+        $by = @{}; foreach ($f in $r) { $by[$f.Title] = $f.Severity }
+        $by['bekannt'] -eq 'Info' -and $by['kritisch'] -eq 'Kritisch' -and $by['anmeldung'] -eq 'Verdaechtig' -and $by['NEU: getauscht'] -eq 'Verdaechtig'
+    }
     # Jede Muster-ID braucht ein Positivbeispiel (neue Muster ohne Test lassen diesen Test scheitern).
     # Signaturbegriffe zusammengesetzt, damit AMSI dieses Testskript nicht selbst blockiert.
     $patternSamples = @{
@@ -698,7 +718,7 @@ try {
         $script:B3nNetCache = New-Object System.Collections.Generic.List[object]
         Initialize-B3nTarget
         $errBefore = $Error.Count
-        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nPca', 'Get-B3nRemoteSessions', 'Get-B3nNetCache', 'Get-B3nRootCertificates', 'Get-B3nRansomTraces', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
+        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nPca', 'Get-B3nRemoteSessions', 'Get-B3nNetCache', 'Get-B3nRootCertificates', 'Get-B3nRansomTraces', 'Get-B3nUsbDevices', 'Get-B3nStoredLogins', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
         'Get-B3nJumpLists', 'Get-B3nProcessEvents', 'Get-B3nPowerShellEvents', 'Get-B3nDefenderDetections', 'Get-B3nMsiEvents', 'Get-B3nPsHistory', 'Get-B3nBrowserDownloads',
         'Get-B3nRunKeys', 'Get-B3nWinlogonIfeo', 'Get-B3nActiveSetup', 'Get-B3nShellExtensions', 'Get-B3nComHijack', 'Get-B3nSensitiveDlls', 'Get-B3nStartupFolders',
         'Get-B3nScheduledTasks', 'Get-B3nServices', 'Get-B3nWmiPersistence', 'Get-B3nBrowserExtensions', 'Get-B3nGpoScripts', 'Get-B3nBitsJobs', 'Get-B3nOfficePersistence',

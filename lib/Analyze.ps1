@@ -138,6 +138,9 @@ $script:B3nFlagRules = @{
     RansomNote                    = @(35, 'Dateiname wie eine Loesegeldnotiz')
     RansomExtensions              = @(70, 'Viele Dokumente im Zeitraum mit derselben angehaengten Endung')
     NoShadowCopies                = @(10, 'Keine Schattenkopien (Ransomware loescht sie; auf vielen Rechnern gab es aber nie welche)')
+    # USB, gespeicherte Zugangsdaten
+    UsbStorage                    = @(10, 'USB-Speicher war angeschlossen')
+    StoredLogins                  = @(10, 'Im Browser gespeicherte Zugangsdaten (Ziel von Infostealern)')
     # Ereignisse
     ServiceInstalledEvent         = @(20, 'Dienst wurde installiert')
     TaskCreatedEvent              = @(20, 'Geplante Aufgabe wurde angelegt')
@@ -670,6 +673,30 @@ function Import-B3nIocDrivers {
     $map
 }
 
+# ------------------------------------------------------------------------------------------- Baseline (frueherer JSON-Bericht)
+
+# Zustand darf als "bekannt" gelten; Ereignisse (Ausfuehrung, Anmeldungen, Erkennungen) nie: ein neuer Vorfall saehe sonst alt aus.
+function Test-B3nBaselineState {
+    param($Finding)
+    [string]$Finding.Category -in 'Persistence', 'FileSystem' -or [string]$Finding.Check -in 'RootCert', 'Hosts', 'Proxy', 'DNS', 'StoredLogins', 'USB'
+}
+
+# Inhalt zaehlt mit: eine ausgetauschte Datei hinter gleichem Eintrag ist ein neuer Fund.
+function Get-B3nBaselineKey {
+    param($Finding)
+    $hashes = @(@($Finding.Sha256) + @(@($Finding.FileInfo) + @($Finding.ArgFiles) | Where-Object { $_ } | ForEach-Object { $_.Sha256 }) | Where-Object { $_ } | Sort-Object -Unique)
+    (@($Finding.Check, $Finding.Name, $Finding.Path, $Finding.CommandLine, $Finding.Location) + $hashes -join '|').ToLowerInvariant()
+}
+
+function Import-B3nBaseline {
+    param([string]$Path)
+    $json = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    if ([string]$json.Tool -notlike 'CleanerFish*' -or -not $json.Findings) { throw "Keine CleanerFish-Berichtsdatei (JSON): $Path" }
+    $keys = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($f in $json.Findings) { $null = $keys.Add((Get-B3nBaselineKey $f)) }
+    [pscustomobject]@{ Keys = $keys; ComputerName = [string]$json.Meta.ComputerName; File = [IO.Path]::GetFileName($Path) }
+}
+
 # config\ioc-domains.txt: Domain oder IP je Zeile, optional "WERT;Bezeichnung".
 function Import-B3nIocDomains {
     param([string]$Path)
@@ -908,7 +935,8 @@ function Get-B3nIocs {
 function Invoke-B3nAnalysis {
     param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara,
         [string]$IocDomainFile = (Join-Path $PSScriptRoot '..\config\ioc-domains.txt'),
-        [string]$IocDriverFile = (Join-Path $PSScriptRoot '..\config\ioc-drivers.txt'))
+        [string]$IocDriverFile = (Join-Path $PSScriptRoot '..\config\ioc-drivers.txt'),
+        [string]$BaselineFile)
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
     $target = $Collection.Target
     $ctx = [pscustomobject]@{
@@ -1029,13 +1057,34 @@ function Invoke-B3nAnalysis {
     $findings = @(Merge-B3nDuplicateFindings $findings)
     if ($findings.Count -lt $before) { Write-B3nLog "Analyse: $($before - $findings.Count) gleichartige Funde zusammengefasst" }
 
+    $baselineNote = $null
+    if ($BaselineFile) {
+        $base = Import-B3nBaseline $BaselineFile
+        if ($base.ComputerName -ne [string]$Collection.Meta.ComputerName) { Write-B3nLog "Baseline stammt von einem anderen Rechner ($($base.ComputerName))" WARN }
+        $new = 0; $known = 0
+        foreach ($f in $findings) {
+            if (-not (Test-B3nBaselineState $f)) { continue }
+            if (-not $base.Keys.Contains((Get-B3nBaselineKey $f))) {
+                if ($f.Score -gt 0) { $new++; $f.Title = "NEU: $($f.Title)" }
+                continue
+            }
+            # Kritisches und Funde zur gemeldeten Datei bleiben: die Baseline kann selbst schon befallen gewesen sein.
+            if ($f.Severity -eq 'Kritisch' -or $f.TargetMatch -or $f.Score -le 0) { continue }
+            $known++
+            $f.Reasons = @($f.Reasons) + @(New-B3nReason (-$f.Score) "Bereits in der Baseline ($($base.File))")
+            $f.Score = 0; $f.Severity = 'Info'
+        }
+        $baselineNote = "Baseline $($base.File) (Rechner $($base.ComputerName)): $new neue Funde mit 'NEU' markiert, $known bekannte abgestuft. War der Rechner beim Erstellen schon befallen, sind unauffaellige Spuren davon jetzt ausgeblendet."
+        Write-B3nLog $baselineNote
+    }
+
     $sevRank = @{ Kritisch = 0; Verdaechtig = 1; Info = 2 }
     $ordered = @($findings | Sort-Object @{ Expression = { $sevRank[$_.Severity] } }, @{ Expression = { if ($_.TargetMatch) { 0 } else { 1 } } }, @{ Expression = { $_.Score }; Descending = $true }, @{ Expression = { $_.Time } })
     $i = 0
     foreach ($f in $ordered) { $i++; $f.Id = 'F{0:D4}' -f $i }
 
     $verdict = Get-B3nVerdict -Findings $ordered -Collection $Collection
-    $limits = @(Get-B3nLimitNotes -Collection $Collection)
+    $limits = @(Get-B3nLimitNotes -Collection $Collection) + @($baselineNote | Where-Object { $_ })
     $chain = Get-B3nAttackChain -Findings $ordered
     [pscustomobject]@{
         Findings   = $ordered

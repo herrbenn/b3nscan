@@ -43,6 +43,7 @@ param(
     $SaveCollection = $true,
     # Offline-Neuanalyse: Pfad zu einer gespeicherten *.clixml. Dann wird NICHTS gesammelt, kein YARA, keine Bereinigung; Adminrechte nicht noetig.
     [string]$FromCollection = '',
+    [string]$BaselineFile = '',              # frueherer JSON-Bericht desselben Rechners: Neues markieren, Bekanntes abstufen
 
     # VirusTotal: nur Hash-Abfrage (SHA256), es werden NIEMALS Dateien hochgeladen. Leer = $env:B3N_VT_KEY, sonst keine Abfrage.
     # Schluessel besser per Umgebungsvariable als per Parameter (Befehlszeilen landen in Protokollen).
@@ -108,6 +109,8 @@ if (-not $AllowlistFile) { $AllowlistFile = Join-Path $PSScriptRoot 'config\allo
 $FromCollection = ([string]$FromCollection).Trim().Trim('"')
 if ($FromCollection -and -not (Test-Path -LiteralPath $FromCollection -PathType Leaf)) { Stop-B3nWithError "FromCollection nicht gefunden: '$FromCollection'" }
 if ($FromCollection -and $RemediationMode) { Stop-B3nWithError 'Bereinigung ist bei einer Offline-Neuanalyse (FromCollection) nicht moeglich.' }
+$BaselineFile = ([string]$BaselineFile).Trim().Trim('"')
+if ($BaselineFile -and -not (Test-Path -LiteralPath $BaselineFile -PathType Leaf)) { Stop-B3nWithError "BaselineFile nicht gefunden: '$BaselineFile'" }
 $isRemote = -not $FromCollection -and [bool]$ComputerName -and $ComputerName -notin @('.', 'localhost', '127.0.0.1', '::1', $env:COMPUTERNAME)
 if ($isRemote -and $ComputerName -notmatch '^[A-Za-z0-9]([A-Za-z0-9\-\.]{0,252}[A-Za-z0-9])?$') { Stop-B3nWithError "Ungueltiger Rechnername: '$ComputerName'" }
 if (-not $isRemote -and -not $FromCollection) {
@@ -212,7 +215,7 @@ $result = Invoke-B3nCollection -Config $cfg
         if ($yExe -and $yRules.Count) { $yara = @{ Exe = $yExe; Rules = $yRules } }
         elseif ($yRules.Count) { Write-B3nLog 'YARA-Regeln vorhanden, aber yara64.exe nicht gefunden - YARA-Scan uebersprungen' WARN }
     }
-    $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt -Yara $yara
+    $analysis = Invoke-B3nAnalysis -Collection $collection -Allowlist $allowlist -VirusTotal $vt -Yara $yara -BaselineFile $BaselineFile
     $paths = Export-B3nReport -Collection $collection -Analysis $analysis -OutputDirectory $OutputDirectory -Csv:$ExportCsvTimeline
     $clixml = $null
     if ($SaveCollection -and -not $FromCollection) {

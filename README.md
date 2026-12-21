@@ -103,6 +103,10 @@ Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/
 
 Stammzertifikate außerhalb der Microsoft-Liste werden gemeldet: „Verdächtig“, wenn sie im Zeitfenster dazukamen oder ihr privater Schlüssel auf dem Rechner liegt (auch Entwickler-Zertifikate wie `localhost`), sonst „Info“. In Dokumente, Desktop, Bilder und OneDrive sucht CleanerFish nach Lösegeldnotizen und massenhaft angehängten Dateiendungen (nur Dateinamen, keine Inhalte).
 
+**USB und Zugangsdaten:** Angeschlossene USB-Speicher erscheinen mit Seriennummer und Zeitpunkten in der Timeline. Je Browserprofil listet der Bericht, für welche Webseiten Zugangsdaten gespeichert sind (nur Hostnamen, keine Benutzernamen oder Kennwörter).
+
+**Baseline:** `-BaselineFile <früherer Bericht.json>` markiert neue Autostarts, Dateien und Einstellungen mit „NEU“ und stuft bekannte ab. „Kritisch“, Funde zur gemeldeten Datei und Ereignisse (Ausführung, Anmeldungen) werden nie abgestuft. Die Baseline auf einem sauberen Rechner erstellen.
+
 Unter Windows 11 (ab 22H2) liest CleanerFish außerdem die PCA-Dateien (`C:\Windows\appcompat\pca`) als zusätzlichen Ausführungsnachweis.
 
 ## Selbsttest

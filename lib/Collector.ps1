@@ -80,6 +80,8 @@ function Invoke-B3nCollection {
             @{ Area = 'C'; Name = 'DNS-Cache und Gegenstellen'; Script = { Get-B3nNetCache } }
             @{ Area = 'C'; Name = 'Stammzertifikate'; Script = { Get-B3nRootCertificates } }
             @{ Area = 'C'; Name = 'Ransomware-Vorzeichen'; Script = { Get-B3nRansomTraces } }
+            @{ Area = 'C'; Name = 'USB-Speicher'; Script = { Get-B3nUsbDevices } }
+            @{ Area = 'C'; Name = 'Gespeicherte Zugangsdaten (nur Webseiten)'; Script = { Get-B3nStoredLogins } }
             @{ Area = 'C'; Name = 'Defender, Firewall, UAC, WDigest'; Script = { Get-B3nSecurityConfig } }
             @{ Area = 'C'; Name = 'Persistenz-Ereignisse (7045/4697/4698/106/5861/BITS)'; Script = { Get-B3nPersistenceEvents } }
         )
