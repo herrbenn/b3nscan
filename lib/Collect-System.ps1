@@ -463,6 +463,132 @@ function Get-B3nNetCache {
     catch { Add-B3nCheckNote "Get-NetTCPConnection: $($_.Exception.Message)" -Partial }
 }
 
+# ------------------------------------------------------------------------------------------- Stammzertifikate
+
+# Von Windows selbst mitgeliefert, aber nicht in AuthRoot (Microsoft- und alte Zeitstempel-Stammzertifikate).
+$script:B3nWindowsRoots = @(
+    'CDD4EEAE6000AC7F40C3802C171E30148030C072', 'A43489159A520F0D93D032CCAF37E7FE20A8B419', '245C97DF7514E7CF2DF8BE72AE957B9E04741E85',
+    '7F88CD7223F3C813818C994614A89C99FA3B5247', '18F7C1FCC3090203FD5BAA2F861A754976C8DD25', 'BE36A4562FB2EE05DBB3D32323ADF445084ED656',
+    '3B1EFD3A66EA28B16697394703A72CA340A05BD5', '8F43288AD272F3103B6FB1428485EA3014C0BCFE', '31F9FC8BA3805986B721EA7295C65B3A44534274',
+    '06F1AA330B927B753A40E68CDF22E34BCBEF3352', '0119E81BE9A14CD8E22F40AC118C687ECBA3F4D8', '92B46C76E13054E104F230517E6E504D43AB10B5')
+
+# Registry-"Blob" des Zertifikatspeichers: Folge aus (PropId, Reserviert, Laenge, Daten). 32 = Zertifikat (DER), 2 = privater Schluessel.
+function ConvertFrom-B3nCertBlob {
+    param([byte[]]$Blob)
+    $i = 0; $der = $null; $key = $false
+    while ($Blob -and $i + 12 -le $Blob.Length) {
+        $id = [BitConverter]::ToInt32($Blob, $i); $len = [BitConverter]::ToInt32($Blob, $i + 8); $i += 12
+        if ($len -lt 0 -or $len -gt $Blob.Length - $i) { break }
+        if ($id -eq 2) { $key = $true }
+        if ($id -eq 32 -and $len -gt 0) { $der = New-Object byte[] $len; [Array]::Copy($Blob, $i, $der, 0, $len) }
+        $i += $len
+    }
+    if ($der) { [pscustomobject]@{ Der = $der; HasPrivateKey = $key } }
+}
+
+function Get-B3nRootCertificates {
+    $ms = Get-B3nRegKey HKLM 'SOFTWARE\Microsoft\SystemCertificates\AuthRoot\Certificates'
+    if (-not $ms) { Set-B3nCheckStatus 'NotAvailable' 'Microsoft-Vergleichsliste (AuthRoot) nicht lesbar'; return }
+    $known = @($ms.SubKeys) + $script:B3nWindowsRoots
+    $stores = @(foreach ($root in Get-B3nRegRoots) {
+            foreach ($rel in 'Microsoft\SystemCertificates\Root\Certificates', 'Policies\Microsoft\SystemCertificates\Root\Certificates') {
+                @{ Root = $root; Path = (Get-B3nRegFull $root "$($root.Soft)\$rel") }
+            }
+        }
+        @{ Root = [pscustomobject]@{ Hive = 'HKLM'; User = $null }; Path = 'SOFTWARE\Microsoft\EnterpriseCertificates\Root\Certificates' })
+    foreach ($s in $stores) {
+        $store = Get-B3nRegKey $s.Root.Hive $s.Path
+        if (-not $store) { continue }
+        foreach ($thumb in @($store.SubKeys)) {
+            if (-not $thumb -or $known -contains $thumb) { continue }
+            $k = Get-B3nRegKey $s.Root.Hive "$($s.Path)\$thumb"
+            $b = ConvertFrom-B3nCertBlob (Get-B3nRegValue $k 'Blob')
+            if (-not $b) { Add-B3nCheckNote "Zertifikat $thumb nicht lesbar" -Partial; continue }
+            try { $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList (, $b.Der) }
+            catch { Add-B3nCheckNote "Zertifikat $($thumb): $($_.Exception.Message)" -Partial; continue }
+            $flags = @('RootCertForeign')
+            if (Test-B3nInWindow $k.LastWriteUtc) { $flags += 'RootCertNew' }
+            if ($b.HasPrivateKey) { $flags += 'RootCertPrivateKey' }
+            $cn = $cert.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            New-B3nArtifact -Check 'RootCert' -Category System -Title "Stammzertifikat: $cn" -Name $cn -Time $k.LastWriteUtc -TimeKind 'Zertifikat eingetragen/geaendert' `
+                -User (Get-B3nUserLabel $s.Root.User) -Location "$($s.Root.Hive)\$($s.Path)\$thumb" -Flags $flags `
+                -Details @{ Fingerabdruck = $thumb; Inhaber = $cert.Subject; Aussteller = $cert.Issuer; GueltigBis = $cert.NotAfter.ToString('yyyy-MM-dd') } `
+                -Remediation ([pscustomobject]@{ Type = 'Manual'; Hinweis = "Herkunft klaeren; unbekannt: in certlm.msc/certmgr.msc unter 'Vertrauenswuerdige Stammzertifizierungsstellen' entfernen (Fingerabdruck $thumb)." })
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- Ransomware-Vorzeichen
+
+$script:B3nRansomNoteRegex = '(?i)^(?=.*\.(txt|html?|hta)$).*(decrypt|ransom|(restore|recover)[-_ !]*(my|your)?[-_ !]*files|how[-_ ]*to[-_ ]*(back|decrypt|restore|recover)|your[-_ ]*files[-_ ]*(are|have)|!!.*read[-_ ]*me)'
+$script:B3nRansomBenignExt = @('bak', 'old', 'tmp', 'temp', 'part', 'partial', 'crdownload', 'download', 'opdownload', 'lnk', 'orig', 'copy', 'backup', 'json', 'xml', 'txt', 'md', 'csv', 'log', 'ini', 'meta',
+    'zip', 'gz', '7z', 'rar', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'gif', 'mp4', 'md5', 'sha1', 'sha256', 'sig', 'asc', 'gpg', 'pgp', 'xmp', 'aae', 'html', 'htm', 'exe')
+
+# Angehaengte Endung hinter einer Dokumentendung ("bericht.docx.xyz" -> "xyz").
+function Get-B3nAppendedExtension {
+    param([string]$Name)
+    if ($Name -match '(?i)\.(docx?|xlsx?|pptx?|pdf|jpe?g|png|txt|csv|zip|mp4|mp3)\.([a-z0-9_\-]{2,15})$') {
+        $ext = $Matches[2].ToLowerInvariant()
+        if ($script:B3nRansomBenignExt -notcontains $ext) { $ext }
+    }
+}
+
+# Nur Dateinamen und Zeitstempel, keine Inhalte. Der Datei-Sweep durchsucht diese Ordner nicht.
+function Get-B3nRansomTraces {
+    param([int]$MinSameExtension = 20)
+    $max = [long]$script:B3nCfg.FileSweepMaxEntries
+    $entries = 0; $dirErrors = 0
+    foreach ($u in Get-B3nUserProfiles) {
+        if ($u.IsSystem) { continue }
+        $stack = New-Object System.Collections.Generic.Stack[IO.DirectoryInfo]
+        $roots = @('Documents', 'Desktop', 'Pictures' | ForEach-Object { Join-Path $u.ProfilePath $_ })
+        $roots += @(Get-ChildItem -LiteralPath $u.ProfilePath -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        foreach ($r in $roots) { if ([IO.Directory]::Exists($r)) { $stack.Push((New-Object IO.DirectoryInfo $r)) } }
+        $byExt = @{}
+        while ($stack.Count -gt 0 -and $entries -lt $max) {
+            $dir = $stack.Pop()
+            try {
+                foreach ($e in $dir.EnumerateFileSystemInfos()) {
+                    if (++$entries -ge $max) { break }
+                    if ($e -is [IO.DirectoryInfo]) {
+                        # Alte Kompatibilitaets-Junctions (versteckt + System) ueberspringen; OneDrive-Ordner sind auch Reparse Points.
+                        $junction = [IO.FileAttributes]'ReparsePoint, Hidden, System'
+                        if (($e.Attributes -band $junction) -ne $junction) { $stack.Push($e) }
+                        continue
+                    }
+                    if (-not ((Test-B3nInWindow $e.LastWriteTimeUtc) -or (Test-B3nInWindow $e.CreationTimeUtc))) { continue }
+                    if ($e.Name -match $script:B3nRansomNoteRegex) {
+                        New-B3nArtifact -Check 'Ransomware' -Category FileSystem -Title "Moegliche Loesegeldnotiz: $($e.Name)" -Name $e.Name -Time $e.LastWriteTimeUtc -TimeKind 'Datei geschrieben' `
+                            -User $u.User -Path $e.FullName -Location $dir.FullName -Flags 'RansomNote'
+                    }
+                    $ext = Get-B3nAppendedExtension $e.Name
+                    if ($ext) {
+                        if (-not $byExt.ContainsKey($ext)) { $byExt[$ext] = @{ Count = 0; First = $e.LastWriteTimeUtc; Examples = New-Object System.Collections.Generic.List[string] } }
+                        $x = $byExt[$ext]; $x.Count++
+                        if ($e.LastWriteTimeUtc -lt $x.First) { $x.First = $e.LastWriteTimeUtc }
+                        if ($x.Examples.Count -lt 5) { $x.Examples.Add($e.FullName) }
+                    }
+                }
+            }
+            catch { $dirErrors++ }
+        }
+        foreach ($ext in @($byExt.Keys)) {
+            $x = $byExt[$ext]
+            if ($x.Count -lt $MinSameExtension) { continue }
+            New-B3nArtifact -Check 'Ransomware' -Category FileSystem -Title "$($x.Count) Dokumente mit angehaengter Endung .$ext (moegliche Verschluesselung)" -Name ".$ext" `
+                -Time $x.First -TimeKind 'Erste betroffene Datei' -User $u.User -Location $u.ProfilePath -Flags 'RansomExtensions' -Text ($x.Examples -join "`n")
+        }
+    }
+    if ($entries -ge $max) { Set-B3nCheckStatus 'Partial' "Obergrenze von $max Eintraegen erreicht" }
+    if ($dirErrors) { Add-B3nCheckNote "$dirErrors Verzeichnisse nicht (vollstaendig) lesbar" }
+    try {
+        if (-not @(Get-CimInstance Win32_ShadowCopy -ErrorAction Stop).Count) {
+            New-B3nArtifact -Check 'Ransomware' -Category System -Title 'Keine Schattenkopien vorhanden' -Name 'Schattenkopien' -Flags 'NoShadowCopies'
+        }
+    }
+    catch { Add-B3nCheckNote "Schattenkopien nicht abfragbar: $($_.Exception.Message)" }
+}
+
 # ------------------------------------------------------------------------------------------- Hosts, Proxy, DNS
 
 function Get-B3nNetworkConfig {

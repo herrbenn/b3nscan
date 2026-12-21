@@ -78,6 +78,8 @@ function Invoke-B3nCollection {
             @{ Area = 'C'; Name = 'Hosts, Proxy, DNS'; Script = { Get-B3nNetworkConfig } }
             @{ Area = 'C'; Name = 'Fernwartung: Verbindungslogs (AnyDesk, TeamViewer)'; Script = { Get-B3nRemoteSessions } }
             @{ Area = 'C'; Name = 'DNS-Cache und Gegenstellen'; Script = { Get-B3nNetCache } }
+            @{ Area = 'C'; Name = 'Stammzertifikate'; Script = { Get-B3nRootCertificates } }
+            @{ Area = 'C'; Name = 'Ransomware-Vorzeichen'; Script = { Get-B3nRansomTraces } }
             @{ Area = 'C'; Name = 'Defender, Firewall, UAC, WDigest'; Script = { Get-B3nSecurityConfig } }
             @{ Area = 'C'; Name = 'Persistenz-Ereignisse (7045/4697/4698/106/5861/BITS)'; Script = { Get-B3nPersistenceEvents } }
         )

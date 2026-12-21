@@ -131,6 +131,13 @@ $script:B3nFlagRules = @{
     RemoteIncoming                = @(15, 'Eingehende Fernwartungsverbindung')
     RemoteRejected                = @(5, 'Abgelehnte Fernwartungsanfrage')
     RemoteOutgoing                = @(0, 'Ausgehende Fernwartungsverbindung')
+    # Stammzertifikate, Ransomware
+    RootCertForeign               = @(10, 'Stammzertifikat ausserhalb der Microsoft-Liste')
+    RootCertNew                   = @(25, 'Stammzertifikat im Untersuchungszeitraum eingetragen')
+    RootCertPrivateKey            = @(25, 'Privater Schluessel des Stammzertifikats liegt auf diesem Rechner (kann HTTPS mitlesen und Signaturen faelschen)')
+    RansomNote                    = @(35, 'Dateiname wie eine Loesegeldnotiz')
+    RansomExtensions              = @(70, 'Viele Dokumente im Zeitraum mit derselben angehaengten Endung')
+    NoShadowCopies                = @(10, 'Keine Schattenkopien (Ransomware loescht sie; auf vielen Rechnern gab es aber nie welche)')
     # Ereignisse
     ServiceInstalledEvent         = @(20, 'Dienst wurde installiert')
     TaskCreatedEvent              = @(20, 'Geplante Aufgabe wurde angelegt')
@@ -158,7 +165,7 @@ $script:B3nCompromiseFlags = @(
     'LogCleared', 'IFEOAccessibility', 'WDigestEnabled', 'AdminGroupAdd', 'NewLocalUser', 'LocalUserDollar', 'TaskHiddenNoSD', 'TaskNoXml',
     'DefenderDisabledByPolicy', 'DefenderRtpOffEvent', 'DefenderExclusionAddedEvent', 'TamperBlockedEvent', 'WmiCommandLineConsumer', 'WmiScriptConsumer',
     'ComHijackShadowsHKLM', 'SilentProcessExitMonitor', 'WinlogonShellModified', 'WinlogonUserinitModified', 'OfficeTestKey', 'HostsSecurityDomain',
-    'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal', 'LogonAfterBruteForce')
+    'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal', 'LogonAfterBruteForce', 'RansomExtensions')
 $script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct', '.py', '.pyw')
 
 # Fernwartungstools als Daten (config\remote-tools.json), damit AV/AMSI das Skript nicht an den Namen festmacht.
@@ -650,6 +657,19 @@ function Import-B3nIocHashes {
     $map
 }
 
+# config\ioc-drivers.txt: "SHA256;Bezeichnung;malicious|vulnerable" (siehe tools\Update-Drivers.ps1).
+function Import-B3nIocDrivers {
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $map }
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        $f = @(($line -replace '#.*$', '').Trim() -split ';')
+        if ($f[0] -match '^[0-9A-Fa-f]{64}$') { $map[$f[0].ToUpperInvariant()] = @{ Name = [string]$f[1]; Malicious = ([string]$f[2] -eq 'malicious') } }
+        elseif ($f[0]) { Write-B3nLog "Treiberliste: Zeile ignoriert: $line" WARN }
+    }
+    $map
+}
+
 # config\ioc-domains.txt: Domain oder IP je Zeile, optional "WERT;Bezeichnung".
 function Import-B3nIocDomains {
     param([string]$Path)
@@ -887,7 +907,8 @@ function Get-B3nIocs {
 
 function Invoke-B3nAnalysis {
     param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara,
-        [string]$IocDomainFile = (Join-Path $PSScriptRoot '..\config\ioc-domains.txt'))
+        [string]$IocDomainFile = (Join-Path $PSScriptRoot '..\config\ioc-domains.txt'),
+        [string]$IocDriverFile = (Join-Path $PSScriptRoot '..\config\ioc-drivers.txt'))
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
     $target = $Collection.Target
     $ctx = [pscustomobject]@{
@@ -927,6 +948,23 @@ function Invoke-B3nAnalysis {
             $f.Severity = Get-B3nSeverity $f.Score
         }
         Write-B3nLog "IOC-Abgleich: $($ioc.Count) Hashes geladen, $iocHits Treffer"
+    }
+
+    $drvIoc = Import-B3nIocDrivers $IocDriverFile
+    if ($drvIoc.Count) {
+        $drvHits = 0
+        foreach ($f in $findings) {
+            $hs = @(@($f.Sha256) + @(@($f.FileInfo) + @($f.ArgFiles) | Where-Object { $_ } | ForEach-Object { $_.Sha256 }) | Where-Object { $_ })
+            $hit = @($hs | Where-Object { $drvIoc.ContainsKey(([string]$_).ToUpperInvariant()) }) | Select-Object -First 1
+            if (-not $hit) { continue }
+            $d = $drvIoc[([string]$hit).ToUpperInvariant()]
+            $drvHits++
+            $pts = if ($d.Malicious) { 80 } else { 30 }
+            $f.Reasons = @($f.Reasons) + @(New-B3nReason $pts "$(if ($d.Malicious) { 'Bekannt schaedlicher Treiber' } else { 'Bekannt angreifbarer Treiber (oft Teil normaler Hardware-Software, kann aber den Virenschutz aushebeln)' }): $($d.Name)")
+            $f.Score = [int]$f.Score + $pts
+            $f.Severity = Get-B3nSeverity $f.Score
+        }
+        Write-B3nLog "Treiberliste: $($drvIoc.Count) Hashes geladen, $drvHits Treffer"
     }
 
     if ($domIoc.Count) {

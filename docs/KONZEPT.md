@@ -115,6 +115,9 @@ Die Analyse ergänzt: `Id, Score, Severity, Reasons[{Points,Text}], TargetMatch 
 | 2 | hosts / Proxy / DNS | `hosts` (+ `DataBasePath`), `Internet Settings` je Benutzer, `WinHttpSettings`, statische `NameServer` |
 | 2 | Fernwartungstools | `config\remote-tools.json` gegen alle Funde; `connection_trace.txt` (AnyDesk), `Connections_incoming.txt` (TeamViewer) |
 | 2 | DNS-Cache / Gegenstellen | `Get-DnsClientCache`, `Get-NetTCPConnection` gegen `config\ioc-domains.txt` |
+| 2 | Angreifbare Treiber | `config\ioc-drivers.txt` (loldrivers.io) gegen die Hashes aller Funde |
+| 2 | Stammzertifikate | Root-Speicher (Rechner, Richtlinie, Benutzer) ohne AuthRoot und Windows-Standard |
+| 2 | Ransomware-Vorzeichen | Dokumente/Desktop/Bilder/OneDrive: Notiz-Dateinamen, angehaengte Endungen; `Win32_ShadowCopy` |
 | 2 | Dienst-/Task-Erzeugung | System 7045, Security 4697/4698/4699/4702, TaskScheduler 106/141/200, WMI-Activity 5861 |
 | 2 | VirusTotal | nur Hash-Abfrage (`GET /api/v3/files/{sha256}`), **niemals Upload** |
 | später | Speicheranalyse, Named Pipes, geladene Module/Injektion | → Volatility 3 / Sysinternals (Process Explorer, `listdlls`) |

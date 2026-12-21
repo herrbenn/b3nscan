@@ -346,6 +346,42 @@ try {
         $none = @((Invoke-B3nAnalysis -Collection $dc -IocDomainFile "$f.fehlt").Findings)
         $r.Count -eq 4 -and $krit -eq 4 -and $none.Count -eq 2
     }
+    Assert-B3n 'Zertifikat-Blob: DER und privater Schluessel, kaputte Daten => nichts' {
+        $blob = [byte[]]([BitConverter]::GetBytes(2) + [BitConverter]::GetBytes(1) + [BitConverter]::GetBytes(1) + 7 +
+            [BitConverter]::GetBytes(32) + [BitConverter]::GetBytes(1) + [BitConverter]::GetBytes(3) + 1 + 2 + 3)
+        $r = ConvertFrom-B3nCertBlob $blob
+        $r.HasPrivateKey -and ($r.Der -join ',') -eq '1,2,3' -and $null -eq (ConvertFrom-B3nCertBlob ([byte[]](1, 2, 3))) -and $null -eq (ConvertFrom-B3nCertBlob $null)
+    }
+    Assert-B3n 'Ransomware: Notizen und angehaengte Endungen, Alltagsnamen nicht' {
+        'HOW_TO_DECRYPT.txt', 'RESTORE-MY-FILES.hta', '!!!READ_ME!!!.txt', 'your files are encrypted.html' | ForEach-Object { if ($_ -notmatch $script:B3nRansomNoteRegex) { throw "nicht erkannt: $_" } }
+        'readme.txt', 'README.html', 'decrypt.py', 'Rechnung.pdf' | ForEach-Object { if ($_ -match $script:B3nRansomNoteRegex) { throw "Fehlalarm: $_" } }
+        (Get-B3nAppendedExtension 'bericht.docx.lockbit') -eq 'lockbit' -and -not (Get-B3nAppendedExtension 'bericht.docx.bak') -and -not (Get-B3nAppendedExtension 'foto.v2.jpg')
+    }
+    Assert-B3n 'Ransomware-Suche: ab Schwelle ein Fund je Endung' {
+        $p = Join-Path $tmp 'ransomuser'; $docs = Join-Path $p 'Documents'; $null = New-Item -ItemType Directory -Path $docs -Force
+        1..3 | ForEach-Object { Set-Content -LiteralPath (Join-Path $docs "a$_.docx.zzz") -Value 'x' }
+        Set-Content -LiteralPath (Join-Path $docs 'how_to_decrypt.txt') -Value 'x'
+        $old = $script:B3nUsers
+        try {
+            $script:B3nUsers = @([pscustomobject]@{ User = 'PC\t'; ProfilePath = $p; IsSystem = $false })
+            $r = @(Get-B3nRansomTraces -MinSameExtension 3 | Where-Object Category -eq 'FileSystem')
+            $none = @(Get-B3nRansomTraces -MinSameExtension 4 | Where-Object { @($_.Flags) -contains 'RansomExtensions' })
+        }
+        finally { $script:B3nUsers = $old }
+        $r.Count -eq 2 -and $none.Count -eq 0
+    }
+    Assert-B3n 'Treiberliste: schaedlich => Kritisch, angreifbar => Verdaechtig; Update behaelt eigene Zeilen' {
+        $json = Join-Path $tmp 'drv.json'; $list = Join-Path $tmp 'ioc-drivers.txt'
+        "[{`"Category`":`"malicious`",`"Tags`":[`"bad.sys`"],`"KnownVulnerableSamples`":[{`"SHA256`":`"$('c' * 64)`"}]},{`"Category`":`"vulnerable driver`",`"Tags`":[`"old.sys`"],`"KnownVulnerableSamples`":[{`"SHA256`":`"$('d' * 64)`"}]}]" | Set-Content -LiteralPath $json
+        "$('e' * 64);eigener;malicious" | Set-Content -LiteralPath $list
+        & (Join-Path $root 'tools\Update-Drivers.ps1') -JsonPath $json -ListFile $list -MinHashes 2 6>$null
+        $m = Import-B3nIocDrivers $list
+        $dc = [pscustomobject]@{ Meta = $coll.Meta; Target = [pscustomobject]@{ Defined = $false; Paths = @(); Names = @(); Sha256 = @(); Sha1 = @() }; Environment = $null; Users = @($me); Coverage = @(); Log = @(); Artifacts = @(
+                (New-B3nArtifact -Check 'Driver' -Category Persistence -Title 'bad' -Name 'bad' -Sha256 ('C' * 64))
+                (New-B3nArtifact -Check 'Driver' -Category Persistence -Title 'old' -Name 'old' -Sha256 ('D' * 64))) }
+        $r = @{}; foreach ($f in (Invoke-B3nAnalysis -Collection $dc -IocDriverFile $list).Findings) { $r[$f.Title] = $f.Severity }
+        $m.Count -eq 3 -and $r['bad'] -eq 'Kritisch' -and $r['old'] -eq 'Verdaechtig'
+    }
     # Jede Muster-ID braucht ein Positivbeispiel (neue Muster ohne Test lassen diesen Test scheitern).
     # Signaturbegriffe zusammengesetzt, damit AMSI dieses Testskript nicht selbst blockiert.
     $patternSamples = @{
@@ -662,7 +698,7 @@ try {
         $script:B3nNetCache = New-Object System.Collections.Generic.List[object]
         Initialize-B3nTarget
         $errBefore = $Error.Count
-        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nPca', 'Get-B3nRemoteSessions', 'Get-B3nNetCache', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
+        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nPca', 'Get-B3nRemoteSessions', 'Get-B3nNetCache', 'Get-B3nRootCertificates', 'Get-B3nRansomTraces', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
         'Get-B3nJumpLists', 'Get-B3nProcessEvents', 'Get-B3nPowerShellEvents', 'Get-B3nDefenderDetections', 'Get-B3nMsiEvents', 'Get-B3nPsHistory', 'Get-B3nBrowserDownloads',
         'Get-B3nRunKeys', 'Get-B3nWinlogonIfeo', 'Get-B3nActiveSetup', 'Get-B3nShellExtensions', 'Get-B3nComHijack', 'Get-B3nSensitiveDlls', 'Get-B3nStartupFolders',
         'Get-B3nScheduledTasks', 'Get-B3nServices', 'Get-B3nWmiPersistence', 'Get-B3nBrowserExtensions', 'Get-B3nGpoScripts', 'Get-B3nBitsJobs', 'Get-B3nOfficePersistence',

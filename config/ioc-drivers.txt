@@ -1,0 +1,1 @@
+# Treiber-Liste (SHA256;Bezeichnung;malicious|vulnerable). Leer bis zum ersten Lauf von tools\Update-Drivers.ps1.

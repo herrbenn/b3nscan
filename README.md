@@ -99,6 +99,10 @@ Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/
 
 `config\remote-tools.json` nennt Fernwartungstools (AnyDesk, TeamViewer, ScreenConnect, RustDesk u. a.). Ein installiertes Tool allein ist nur „Info“; in einem benutzerbeschreibbaren Ordner oder mit eingehender Verbindung im Zeitfenster ist es „Verdächtig“. Verbindungslogs werden nur von AnyDesk und TeamViewer gelesen. Bekannte, gewollte Tools lassen sich über die Allowlist ausblenden.
 
+`config\ioc-drivers.txt` enthält Hashes bekannter schädlicher (Kritisch) und angreifbarer (Verdächtig) Treiber. Sie ist anfangs leer; `.\tools\Update-Drivers.ps1` lädt den aktuellen Stand von loldrivers.io.
+
+Stammzertifikate außerhalb der Microsoft-Liste werden gemeldet: „Verdächtig“, wenn sie im Zeitfenster dazukamen oder ihr privater Schlüssel auf dem Rechner liegt (auch Entwickler-Zertifikate wie `localhost`), sonst „Info“. In Dokumente, Desktop, Bilder und OneDrive sucht CleanerFish nach Lösegeldnotizen und massenhaft angehängten Dateiendungen (nur Dateinamen, keine Inhalte).
+
 Unter Windows 11 (ab 22H2) liest CleanerFish außerdem die PCA-Dateien (`C:\Windows\appcompat\pca`) als zusätzlichen Ausführungsnachweis.
 
 ## Selbsttest
