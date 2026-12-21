@@ -303,6 +303,49 @@ try {
         $m.Count -eq 2 -and $m[('A' * 64)] -eq 'Testfamilie' -and $m.ContainsKey(('B' * 64)) -and
         (Import-B3nIocHashes 'C:\gibt\es\nicht.txt').Count -eq 0
     }
+    Assert-B3n 'PCA-Zeilen: LaunchDic und GeneralDb, Muell wird ignoriert' {
+        $a = ConvertFrom-B3nPcaLine 'C:\Users\bob\AppData\Local\Temp\evil.exe|2026-12-01 10:23:45.123'
+        $b = ConvertFrom-B3nPcaLine '2026-12-01 10:24:00.000|2|%localappdata%\x\tool.exe|desc|vendor|1.0|id|msg'
+        $a.Launch -and $a.TimeUtc.Hour -eq 10 -and $a.TimeUtc.Kind -eq 'Utc' -and -not $b.Launch -and $b.Path -eq '%localappdata%\x\tool.exe' -and
+        $null -eq (ConvertFrom-B3nPcaLine 'kein Eintrag') -and $null -eq (ConvertFrom-B3nPcaLine 'a|keine Zeit')
+    }
+    Assert-B3n 'Fernwartungslogs: AnyDesk und TeamViewer' {
+        $a = ConvertFrom-B3nRemoteLogLine -Tool AnyDesk -Line 'Incoming    2026-12-01, 10:23    Passwd    123456789    123456789'
+        $r = ConvertFrom-B3nRemoteLogLine -Tool AnyDesk -Line 'Incoming    2026-12-01, 10:24    REJECTED    987654321    987654321'
+        $t = ConvertFrom-B3nRemoteLogLine -Tool TeamViewer -Line "555666777`tSupport-PC`t01-12-2026 10:25:00`t01-12-2026 10:40:00`tbob`tRemoteControl`t{guid}"
+        $o = ConvertFrom-B3nRemoteLogLine -Tool AnyDesk -Line 'Outgoing    2026-09-27, 13:05    User    123456789    123456789'
+        $o.Outgoing -and $o.TimeUtc.Hour -eq 13 -and -not $a.Outgoing -and $a.RemoteId -eq '123456789' -and -not $a.Rejected -and $r.Rejected -and $t.RemoteName -eq 'Support-PC' -and $t.TimeUtc.Day -eq 1 -and $t.TimeUtc.Month -eq 12 -and
+        $null -eq (ConvertFrom-B3nRemoteLogLine -Tool AnyDesk -Line 'Unsinn') -and $null -eq (ConvertFrom-B3nRemoteLogLine -Tool TeamViewer -Line 'Unsinn')
+    }
+    Assert-B3n 'Fernwartungstools: Liste trifft Pfade, keine Alltagsprogramme' {
+        $tool = { param($p) Get-B3nRemoteTool ([pscustomobject]@{ Path = $p; Name = $null; FileInfo = $null }) }
+        (& $tool 'C:\Users\bob\Downloads\AnyDesk.exe') -eq 'AnyDesk' -and (& $tool 'C:\Program Files (x86)\ScreenConnect Client (abc)\ScreenConnect.ClientService.exe') -eq 'ScreenConnect' -and
+        -not (& $tool 'C:\Windows\System32\svchost.exe') -and -not (& $tool 'C:\Program Files\Vendor\app.exe')
+    }
+    Assert-B3n 'Fernwartung: installiert => Info, portabel oder Verbindung im Zeitraum => Verdaechtig' {
+        $rc = [pscustomobject]@{ Meta = $coll.Meta; Target = [pscustomobject]@{ Defined = $false; Paths = @(); Names = @(); Sha256 = @(); Sha1 = @() }; Environment = $null; Users = @($me); Coverage = @(); Log = @(); Artifacts = @(
+                (New-B3nArtifact -Check 'Service' -Category Persistence -Title 'installiert' -Name 'AnyDesk' -Path "$env:ProgramFiles\AnyDesk\AnyDesk.exe")
+                (New-B3nArtifact -Check 'BAM' -Category Execution -Title 'portabel' -Name 'AnyDesk.exe' -Time $win -Path 'C:\Users\bob\Downloads\AnyDesk.exe')
+                (New-B3nArtifact -Check 'RemoteSession' -Category System -Title 'im Zeitraum' -Name 'AnyDesk' -Time $win -CommandLine 'a' -Flags 'RemoteIncoming')
+                (New-B3nArtifact -Check 'RemoteSession' -Category System -Title 'alt' -Name 'AnyDesk' -Time $now.AddDays(-100) -CommandLine 'b' -Flags 'RemoteIncoming')) }
+        $r = @{}; foreach ($f in (Invoke-B3nAnalysis -Collection $rc).Findings) { $r[$f.Title] = $f }
+        $r['installiert'].Severity -eq 'Info' -and $r['installiert'].Score -gt 0 -and $r['portabel'].Severity -eq 'Verdaechtig' -and
+        $r['im Zeitraum'].Severity -eq 'Verdaechtig' -and $r['alt'].Severity -eq 'Info'
+    }
+    Assert-B3n 'IOC-Domains: Cache, Sysmon und URL treffen, Aehnliches nicht; ohne Liste keine Funde' {
+        $f = Join-Path $tmp 'ioc-domains.txt'
+        "# Kommentar`nevil.example;Testfamilie`n203.0.113.9`nkein eintrag" | Set-Content -LiteralPath $f -Encoding UTF8
+        $dc = [pscustomobject]@{ Meta = $coll.Meta; Target = [pscustomobject]@{ Defined = $false; Paths = @(); Names = @(); Sha256 = @(); Sha1 = @() }; Environment = $null; Users = @($me); Coverage = @(); Log = @()
+            NetCache = @([pscustomobject]@{ Host = 'cdn.evil.example'; Address = '198.51.100.1'; Source = 'DNS-Cache' }
+                [pscustomobject]@{ Host = 'notevil.example'; Address = '198.51.100.2'; Source = 'DNS-Cache' }
+                [pscustomobject]@{ Host = ''; Address = '203.0.113.9'; Source = 'Verbindung' })
+            Artifacts = @((New-B3nArtifact -Check 'Sysmon22' -Category System -Title 'sysmon' -Name 'q' -Details @{ QueryName = 'x.test'; QueryResults = '::ffff:203.0.113.9;' })
+                (New-B3nArtifact -Check 'BrowserDownload' -Category Execution -Title 'url' -Name 'u' -Urls @('https://evil.example/a.zip'))) }
+        $r = @((Invoke-B3nAnalysis -Collection $dc -IocDomainFile $f).Findings)
+        $krit = @($r | Where-Object Severity -eq 'Kritisch').Count   # vor dem zweiten Lauf: der bewertet dieselben Objekte neu
+        $none = @((Invoke-B3nAnalysis -Collection $dc -IocDomainFile "$f.fehlt").Findings)
+        $r.Count -eq 4 -and $krit -eq 4 -and $none.Count -eq 2
+    }
     # Jede Muster-ID braucht ein Positivbeispiel (neue Muster ohne Test lassen diesen Test scheitern).
     # Signaturbegriffe zusammengesetzt, damit AMSI dieses Testskript nicht selbst blockiert.
     $patternSamples = @{
@@ -616,9 +659,10 @@ try {
         Write-Host ''
         Write-Host '--- Rauchtest Sammelfunktionen (ohne Adminrechte sind einige Quellen gesperrt; gesucht werden Programmfehler) ---' -ForegroundColor Cyan
         $script:B3nUsers = @($self)
+        $script:B3nNetCache = New-Object System.Collections.Generic.List[object]
         Initialize-B3nTarget
         $errBefore = $Error.Count
-        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
+        $checks = 'Get-B3nFileSweep', 'Get-B3nPrefetch', 'Get-B3nAmcache', 'Get-B3nShimcache', 'Get-B3nUserAssist', 'Get-B3nBam', 'Get-B3nPca', 'Get-B3nRemoteSessions', 'Get-B3nNetCache', 'Get-B3nRecentDocs', 'Get-B3nRecentLnk',
         'Get-B3nJumpLists', 'Get-B3nProcessEvents', 'Get-B3nPowerShellEvents', 'Get-B3nDefenderDetections', 'Get-B3nMsiEvents', 'Get-B3nPsHistory', 'Get-B3nBrowserDownloads',
         'Get-B3nRunKeys', 'Get-B3nWinlogonIfeo', 'Get-B3nActiveSetup', 'Get-B3nShellExtensions', 'Get-B3nComHijack', 'Get-B3nSensitiveDlls', 'Get-B3nStartupFolders',
         'Get-B3nScheduledTasks', 'Get-B3nServices', 'Get-B3nWmiPersistence', 'Get-B3nBrowserExtensions', 'Get-B3nGpoScripts', 'Get-B3nBitsJobs', 'Get-B3nOfficePersistence',

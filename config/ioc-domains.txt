@@ -1,0 +1,3 @@
+# Lokale IOC-Liste: bekannte Schadserver (Domain oder IP), eine pro Zeile, optional mit Bezeichnung: WERT;Bezeichnung
+# Eine Domain trifft auch ihre Subdomains. Treffer erhoehen den Score eines Fundes um 80 Punkte (Kritisch).
+# Abgeglichen werden DNS-Cache, offene Verbindungen, Sysmon-DNS/-Netzwerk und URLs aus Funden.

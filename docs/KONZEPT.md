@@ -76,6 +76,7 @@ Die Analyse ergänzt: `Id, Score, Severity, Reasons[{Points,Text}], TargetMatch 
 | 2 | PSReadLine-History, Transkripte | `%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`; Transkript-Verzeichnis aus der Richtlinie | stark (keine Zeitstempel!) |
 | 2 | MSI | Application-Log `MsiInstaller` 1033/1040/11707 | stark |
 | 2 | Browser-Downloads | Chromium `History` (`downloads`), Firefox `places.sqlite` (`moz_annos`) | schwach (Herkunft) |
+| 2 | PCA (Windows 11 22H2+) | `C:\Windows\appcompat\pca\PcaAppLaunchDic.txt`, `PcaGeneralDb*.txt` | stark (LaunchDic) bzw. mittel |
 | 2 | Zone.Identifier | ADS der Datei: `ZoneId`, `HostUrl`, `ReferrerUrl` | Herkunft |
 | später | SRUM | `C:\Windows\System32\sru\SRUDB.dat` (ESE) – Laufzeit/Netzbytes je App | → SrumECmd |
 | später | Timeline-DB, Windows Search, `$MFT`/`$UsnJrnl` | ActivitiesCache.db, Windows.edb, NTFS-Metadaten | → KAPE + MFTECmd |
@@ -112,6 +113,8 @@ Die Analyse ergänzt: `Id, Score, Severity, Reasons[{Points,Text}], TargetMatch 
 | 1 | Log gelöscht | Security 1102, System 104 |
 | 2 | Firewall / UAC / WDigest | `Get-NetFirewallProfile`, `Policies\System` (EnableLUA, ConsentPromptBehaviorAdmin, LocalAccountTokenFilterPolicy), `WDigest\UseLogonCredential` |
 | 2 | hosts / Proxy / DNS | `hosts` (+ `DataBasePath`), `Internet Settings` je Benutzer, `WinHttpSettings`, statische `NameServer` |
+| 2 | Fernwartungstools | `config\remote-tools.json` gegen alle Funde; `connection_trace.txt` (AnyDesk), `Connections_incoming.txt` (TeamViewer) |
+| 2 | DNS-Cache / Gegenstellen | `Get-DnsClientCache`, `Get-NetTCPConnection` gegen `config\ioc-domains.txt` |
 | 2 | Dienst-/Task-Erzeugung | System 7045, Security 4697/4698/4699/4702, TaskScheduler 106/141/200, WMI-Activity 5861 |
 | 2 | VirusTotal | nur Hash-Abfrage (`GET /api/v3/files/{sha256}`), **niemals Upload** |
 | später | Speicheranalyse, Named Pipes, geladene Module/Injektion | → Volatility 3 / Sysinternals (Process Explorer, `listdlls`) |

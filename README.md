@@ -95,6 +95,12 @@ Mitgeliefert ist `config\sysmon.xml`: schlank, genau die Ereignisse 1/3/8/10/11/
 
 `config\patterns.json` enthält die Befehlsmuster (Id, Points, Label, Regex). Sie liegen bewusst als Daten vor und nicht im Skriptcode, damit AMSI-Scanner das Tool nicht selbst als Schadcode einstufen. `config\ioc-hashes.txt` ist eine optionale, lokale Liste bekannter Schadcode-Hashes (eine SHA256 pro Zeile, optional `;Bezeichnung`). Treffer werden offline abgeglichen und geben +80 Punkte. Befüllen mit `.\tools\Import-B3nIoc.ps1 -Path <MalwareBazaar-CSV oder Hashliste>`. Optional: YARA-Regeln in `config\yara\` und `yara64.exe` in `tools\` (siehe `config\yara\README.txt`).
 
+`config\ioc-domains.txt` ist eine lokale Liste bekannter Schadserver (Domain oder IP pro Zeile, optional `;Bezeichnung`; eine Domain trifft auch Subdomains). Abgeglichen werden DNS-Cache, offene Verbindungen, Sysmon-DNS/-Netzwerk und URLs aus Funden; Treffer geben +80 Punkte. Die Liste ist anfangs leer. Sysmon-Ereignisse von Windows-eigenen Prozessen sind dabei nicht erfasst.
+
+`config\remote-tools.json` nennt Fernwartungstools (AnyDesk, TeamViewer, ScreenConnect, RustDesk u. a.). Ein installiertes Tool allein ist nur „Info“; in einem benutzerbeschreibbaren Ordner oder mit eingehender Verbindung im Zeitfenster ist es „Verdächtig“. Verbindungslogs werden nur von AnyDesk und TeamViewer gelesen. Bekannte, gewollte Tools lassen sich über die Allowlist ausblenden.
+
+Unter Windows 11 (ab 22H2) liest CleanerFish außerdem die PCA-Dateien (`C:\Windows\appcompat\pca`) als zusätzlichen Ausführungsnachweis.
+
 ## Selbsttest
 
 ```powershell

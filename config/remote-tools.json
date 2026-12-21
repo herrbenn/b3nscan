@@ -1,0 +1,15 @@
+[
+  { "Name": "AnyDesk",                "Regex": "(^|\\\\)anydesk[^\\\\]*\\.exe$|\\\\AnyDesk\\\\" },
+  { "Name": "TeamViewer",             "Regex": "(^|\\\\)(teamviewer|tv_w32|tv_x64)[^\\\\]*\\.exe$|\\\\TeamViewer\\\\" },
+  { "Name": "ScreenConnect",          "Regex": "(^|\\\\)screenconnect\\.[^\\\\]*\\.exe$|\\\\ScreenConnect Client[^\\\\]*\\\\" },
+  { "Name": "RustDesk",               "Regex": "(^|\\\\)rustdesk[^\\\\]*\\.exe$|\\\\RustDesk\\\\" },
+  { "Name": "Atera",                  "Regex": "(^|\\\\)ateraagent\\.exe$|\\\\ATERA Networks\\\\" },
+  { "Name": "Splashtop",              "Regex": "(^|\\\\)(splashtop|srservice|strwinclt)[^\\\\]*\\.exe$|\\\\Splashtop\\\\" },
+  { "Name": "LogMeIn/GoTo",           "Regex": "(^|\\\\)(logmein[^\\\\]*|g2a[^\\\\]*|gotoassist[^\\\\]*)\\.exe$|\\\\LogMeIn( Rescue)?\\\\|\\\\GoTo(Assist)?[^\\\\]*\\\\" },
+  { "Name": "NetSupport",             "Regex": "(^|\\\\)client32\\.exe$|\\\\NetSupport[^\\\\]*\\\\" },
+  { "Name": "Supremo",                "Regex": "(^|\\\\)supremo[^\\\\]*\\.exe$|\\\\Supremo\\\\" },
+  { "Name": "UltraViewer",            "Regex": "(^|\\\\)ultraviewer[^\\\\]*\\.exe$|\\\\UltraViewer\\\\" },
+  { "Name": "MeshAgent",              "Regex": "(^|\\\\)meshagent[^\\\\]*\\.exe$|\\\\Mesh Agent\\\\" },
+  { "Name": "VNC",                    "Regex": "(^|\\\\)(winvnc|tvnserver|uvnc[^\\\\]*|vncserver)[^\\\\]*\\.exe$|\\\\(RealVNC|TightVNC|UltraVNC)\\\\" },
+  { "Name": "Chrome Remote Desktop",  "Regex": "(^|\\\\)remoting_host\\.exe$|\\\\Chrome Remote Desktop\\\\" }
+]

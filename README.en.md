@@ -116,6 +116,9 @@ The bundled `config\sysmon.xml` is lean and covers exactly the events CleanerFis
 - `config\allowlist.json`: trusted publishers (`trustedPublishers`, only with a valid signature) and entries with the criteria `check`, `name`, `pathRegex`, `commandLineRegex`, `titleRegex`, `signer`, `sha256` (all given criteria must match). Findings related to the reported file are never hidden. Secure path entries with `signer` where possible.
 - `config\patterns.json`: command line patterns (Id, Points, Label, Regex). They are kept as data, not in the script code, so that AMSI-based scanners do not flag the tool itself as malware.
 - `config\ioc-hashes.txt`: optional local list of known malware hashes (one SHA256 per line, optionally `;label`). Matches are checked offline and add 80 points. Fill it with `.\tools\Import-B3nIoc.ps1 -Path <MalwareBazaar CSV or hash list>`.
+- `config\ioc-domains.txt`: optional local list of known malicious servers (one domain or IP per line, optionally `;label`; a domain also matches its subdomains). Checked against the DNS cache, open connections, Sysmon DNS/network events and URLs in findings; a hit adds 80 points. Empty by default. Sysmon events from Windows' own processes are not covered.
+- `config\remote-tools.json`: remote access tools (AnyDesk, TeamViewer, ScreenConnect, RustDesk and others). An installed tool alone is "Info"; in a user-writable folder or with an incoming connection inside the time window it is "Suspicious". Connection logs are read for AnyDesk and TeamViewer only.
+- On Windows 11 (22H2 and later) the PCA files (`C:\Windows\appcompat\pca`) are read as additional execution evidence.
 - `config\yara\`: YARA rules (`*.yar`, `*.yara`), used when `tools\yara64.exe` exists (download from [VirusTotal/yara releases](https://github.com/VirusTotal/yara/releases)). Included: 322 rule files from [Neo23x0/signature-base](https://github.com/Neo23x0/signature-base) under the Detection Rule License 1.1. Only suspicious files and files in user paths are scanned; a match adds 60 points.
 
 ## Self-test
@@ -142,7 +145,7 @@ Without admin rights, the smoke test reports some sources as locked, as expected
 ```
 CleanerFish.ps1              entry point + configuration
 lib\                     Native, Common, Collector, Collect-Execution/-Persistence/-System, Analyze, Report, Remediate
-config\                  allowlist.json, patterns.json, ioc-hashes.txt, yara\
+config\                  allowlist.json, patterns.json, ioc-hashes.txt, ioc-domains.txt, remote-tools.json, yara\
 tools\                   Install-CleanerFish.ps1, Build-Release.ps1, Import-B3nIoc.ps1
 docs\KONZEPT.md          design, checklist, scoring, report, limits (German)
 tests\Selftest.ps1       self-test

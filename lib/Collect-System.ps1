@@ -398,6 +398,71 @@ function ConvertTo-B3nLogonArtifacts {
     }
 }
 
+# ------------------------------------------------------------------------------------------- Fernwartung (Verbindungslogs)
+
+# AnyDesk connection_trace.txt: "Incoming|Outgoing  2026-12-01, 10:23  User|Passwd|Token|REJECTED  123456789 ..." (UTC)
+# TeamViewer Connections_incoming.txt: Tab-getrennt ID, Name, Beginn (dd-MM-yyyy HH:mm:ss, UTC), Ende, ...
+function ConvertFrom-B3nRemoteLogLine {
+    param([string]$Line, [ValidateSet('AnyDesk', 'TeamViewer')][string]$Tool)
+    $utc = [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal'
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $t = [datetime]::MinValue
+    if ($Tool -eq 'AnyDesk') {
+        if ($Line -notmatch '^\s*(Incoming|Outgoing)\s+(\d{4}-\d{2}-\d{2}), (\d{2}:\d{2})\s+(\S+)\s+(\S+)') { return }
+        $m = $Matches
+        if (-not [datetime]::TryParseExact("$($m[2]) $($m[3])", 'yyyy-MM-dd HH:mm', $inv, $utc, [ref]$t)) { return }
+        [pscustomobject]@{ TimeUtc = $t; RemoteId = $m[5]; RemoteName = ''; Rejected = ($m[4] -eq 'REJECTED'); Outgoing = ($m[1] -eq 'Outgoing') }
+    }
+    else {
+        $f = @($Line -split "`t")
+        if ($f.Count -lt 3 -or $f[0].Trim() -notmatch '^\d+$') { return }
+        if (-not [datetime]::TryParseExact($f[2].Trim(), 'dd-MM-yyyy HH:mm:ss', $inv, $utc, [ref]$t)) { return }
+        [pscustomobject]@{ TimeUtc = $t; RemoteId = $f[0].Trim(); RemoteName = $f[1].Trim(); Rejected = $false; Outgoing = $false }
+    }
+}
+
+function Get-B3nRemoteSessions {
+    $logs = @(@{ Tool = 'AnyDesk'; Path = "$env:ProgramData\AnyDesk\connection_trace.txt" })
+    foreach ($u in Get-B3nUserProfiles) { $logs += @{ Tool = 'AnyDesk'; Path = (Join-Path $u.ProfilePath 'AppData\Roaming\AnyDesk\connection_trace.txt') } }
+    foreach ($base in $env:ProgramFiles, ${env:ProgramFiles(x86)}) { if ($base) { $logs += @{ Tool = 'TeamViewer'; Path = (Join-Path $base 'TeamViewer\Connections_incoming.txt') } } }
+    foreach ($log in $logs) {
+        if (-not [IO.File]::Exists($log.Path)) { continue }
+        try { $bytes = Read-B3nFileBytes -Path $log.Path }
+        catch { Add-B3nCheckNote "$($log.Path): $($_.Exception.Message)" -Partial; continue }
+        $enc = if ($bytes.Length -ge 2 -and ($bytes[1] -eq 0 -or ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE))) { [Text.Encoding]::Unicode } else { [Text.Encoding]::UTF8 }
+        $unread = 0
+        foreach ($line in ($enc.GetString($bytes).TrimStart([char]0xFEFF) -split "`r?`n")) {
+            if (-not $line.Trim()) { continue }
+            $s = ConvertFrom-B3nRemoteLogLine -Line $line -Tool $log.Tool
+            if (-not $s) { $unread++; continue }
+            $who = if ($s.RemoteName) { "$($s.RemoteName) ($($s.RemoteId))" } else { $s.RemoteId }
+            $flag = if ($s.Outgoing) { 'RemoteOutgoing' } elseif ($s.Rejected) { 'RemoteRejected' } else { 'RemoteIncoming' }
+            $what = if ($s.Outgoing) { "ausgehende Verbindung zu $who" } else { "eingehende Verbindung von $who$(if ($s.Rejected) { ' (abgelehnt)' })" }
+            New-B3nArtifact -Check 'RemoteSession' -Category System -Flags $flag `
+                -Title "$($log.Tool): $what" -Name $log.Tool -Time $s.TimeUtc -TimeKind 'Verbindungsbeginn' `
+                -CommandLine $line.Trim() -Location $log.Path -Details @{ Gegenstelle = $who }
+        }
+        if ($unread) { Add-B3nCheckNote "$($log.Path): $unread Zeile(n) in unbekanntem Format" -Partial }
+    }
+}
+
+# ------------------------------------------------------------------------------------------- DNS-Cache und Gegenstellen
+
+# Keine Funde: nur Rohdaten fuer den Abgleich mit config\ioc-domains.txt in der Analyse (auch bei Offline-Neuanalyse).
+function Get-B3nNetCache {
+    try {
+        foreach ($d in Get-DnsClientCache -ErrorAction Stop) { $script:B3nNetCache.Add([pscustomobject]@{ Host = [string]$d.Entry; Address = [string]$d.Data; Source = 'DNS-Cache' }) }
+    }
+    catch { Add-B3nCheckNote "Get-DnsClientCache: $($_.Exception.Message)" -Partial }
+    try {
+        foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop | Where-Object { [string]$_.State -in 'Established', 'SynSent' })) {
+            $proc = (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName
+            $script:B3nNetCache.Add([pscustomobject]@{ Host = ''; Address = [string]$c.RemoteAddress; Source = "Verbindung Port $($c.RemotePort) ($proc)" })
+        }
+    }
+    catch { Add-B3nCheckNote "Get-NetTCPConnection: $($_.Exception.Message)" -Partial }
+}
+
 # ------------------------------------------------------------------------------------------- Hosts, Proxy, DNS
 
 function Get-B3nNetworkConfig {

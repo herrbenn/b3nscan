@@ -39,6 +39,6 @@ function New-B3nZip {
 }
 
 $core = @('CleanerFish.ps1', 'README.md', 'README.en.md', 'ToDos.md', 'lib', 'tests', 'tools\Import-B3nIoc.ps1', 'tools\Install-CleanerFish.ps1', 'tools\Install-Sysmon.ps1',
-    'config\allowlist.json', 'config\patterns.json', 'config\ioc-hashes.txt', 'config\sysmon.xml', 'config\yara\README.txt')
+    'config\allowlist.json', 'config\patterns.json', 'config\ioc-hashes.txt', 'config\ioc-domains.txt', 'config\remote-tools.json', 'config\sysmon.xml', 'config\yara\README.txt')
 New-B3nZip -Name "CleanerFish-$Version.zip" -Items $core
 New-B3nZip -Name "CleanerFish-YARA-$Version.zip" -Items @('config\yara\signature-base')

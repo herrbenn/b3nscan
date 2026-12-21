@@ -11,6 +11,7 @@ function Invoke-B3nCollection {
 
     $script:B3nCfg = $Config
     $script:B3nArtifacts = New-Object System.Collections.Generic.List[object]
+    $script:B3nNetCache = New-Object System.Collections.Generic.List[object]
     $script:B3nCoverage = New-Object System.Collections.Generic.List[object]
     $script:B3nLogLines = New-Object System.Collections.Generic.List[string]
     $script:B3nMounted = New-Object System.Collections.Generic.List[string]
@@ -45,6 +46,7 @@ function Invoke-B3nCollection {
             @{ Area = 'A'; Name = 'Shimcache (AppCompatCache)'; Script = { Get-B3nShimcache } }
             @{ Area = 'A'; Name = 'UserAssist'; Script = { Get-B3nUserAssist } }
             @{ Area = 'A'; Name = 'BAM/DAM'; Script = { Get-B3nBam } }
+            @{ Area = 'A'; Name = 'PCA (Program Compatibility Assistant)'; Script = { Get-B3nPca } }
             @{ Area = 'A'; Name = 'RecentDocs und RunMRU'; Script = { Get-B3nRecentDocs } }
             @{ Area = 'A'; Name = 'LNK-Dateien (Recent)'; Script = { Get-B3nRecentLnk } }
             @{ Area = 'A'; Name = 'Jump Lists'; Script = { Get-B3nJumpLists } }
@@ -74,6 +76,8 @@ function Invoke-B3nCollection {
             @{ Area = 'C'; Name = 'Benutzer, Gruppen, Log-Loeschung'; Script = { Get-B3nAccountChanges } }
             @{ Area = 'C'; Name = 'Netzwerk-/RDP-Anmeldungen und Fehlversuche (4624/4625)'; Script = { Get-B3nLogonEvents } }
             @{ Area = 'C'; Name = 'Hosts, Proxy, DNS'; Script = { Get-B3nNetworkConfig } }
+            @{ Area = 'C'; Name = 'Fernwartung: Verbindungslogs (AnyDesk, TeamViewer)'; Script = { Get-B3nRemoteSessions } }
+            @{ Area = 'C'; Name = 'DNS-Cache und Gegenstellen'; Script = { Get-B3nNetCache } }
             @{ Area = 'C'; Name = 'Defender, Firewall, UAC, WDigest'; Script = { Get-B3nSecurityConfig } }
             @{ Area = 'C'; Name = 'Persistenz-Ereignisse (7045/4697/4698/106/5861/BITS)'; Script = { Get-B3nPersistenceEvents } }
         )
@@ -104,6 +108,7 @@ function Invoke-B3nCollection {
         Environment = $environment
         Users       = @($script:B3nUsers | Select-Object Sid, User, ProfilePath, Mode, Note)
         Artifacts   = $script:B3nArtifacts.ToArray()
+        NetCache    = $script:B3nNetCache.ToArray()
         Coverage    = $script:B3nCoverage.ToArray()
         Log         = $script:B3nLogLines.ToArray()
     }

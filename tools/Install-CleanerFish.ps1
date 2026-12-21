@@ -3,7 +3,7 @@
 
     Standard-Ziel ist %ProgramFiles%\CleanerFish (braucht Admin): CleanerFish laeuft selbst als Admin, ein fuer Benutzer
     beschreibbarer Installationsordner wuerde das Unterschieben von Code erlauben.
-    Bei einem Update bleiben eigene Daten erhalten: config\allowlist.json, config\ioc-hashes.txt, Reports\ sowie
+    Bei einem Update bleiben eigene Daten erhalten: config\allowlist.json, config\ioc-hashes.txt, config\ioc-domains.txt, Reports\ sowie
     eigene YARA-Regeln; die bisherige CleanerFish.ps1 (mit eigenen Einstellungen oben) wird als CleanerFish.ps1.bak gesichert.
 
     -WithYara laedt zusaetzlich das YARA-Regelpaket und yara64.exe (offizielles VirusTotal-Release, Pruefung ueber den
@@ -95,7 +95,7 @@ try {
         Assert-B3nHash $zip (Get-B3nFirstValue (Read-B3nShaFile $s.Path) $z.Digest)
     }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Install-B3nZip -Zip $zip -Target $InstallDir -Keep @('config\allowlist.json', 'config\ioc-hashes.txt')
+    Install-B3nZip -Zip $zip -Target $InstallDir -Keep @('config\allowlist.json', 'config\ioc-hashes.txt', 'config\ioc-domains.txt')
 
     if ($WithYara) {
         if ($ZipPath) {

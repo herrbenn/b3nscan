@@ -308,6 +308,38 @@ function Convert-B3nDevicePath {
     return $Path
 }
 
+# PCA (Windows 11 22H2+): AppLaunchDic "Pfad|Zeit", GeneralDb "Zeit|Status|Pfad|...". Zeiten sind UTC.
+function ConvertFrom-B3nPcaLine {
+    param([string]$Line)
+    $f = @($Line -split '\|')
+    if ($f.Count -lt 2) { return }
+    $path, $stamp = if ($f.Count -eq 2) { $f[0], $f[1] } else { $f[2], $f[0] }
+    $t = [datetime]::MinValue
+    if (-not $path -or -not [datetime]::TryParse($stamp, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal', [ref]$t)) { return }
+    # Benutzerbezogene Variablen nicht aufloesen: sie zeigten sonst ins Profil des Analysten.
+    if ($path -notmatch '(?i)%(userprofile|appdata|localappdata|temp|tmp|homepath)%') { $path = [Environment]::ExpandEnvironmentVariables($path) }
+    [pscustomobject]@{ Path = $path; TimeUtc = $t; Launch = ($f.Count -eq 2) }
+}
+
+function Get-B3nPca {
+    $dir = Join-Path $env:SystemRoot 'appcompat\pca'
+    $files = @('PcaAppLaunchDic.txt', 'PcaGeneralDb0.txt', 'PcaGeneralDb1.txt' | ForEach-Object { Join-Path $dir $_ } | Where-Object { [IO.File]::Exists($_) })
+    if (-not $files.Count) { Set-B3nCheckStatus 'NotAvailable' 'Keine PCA-Dateien (erst ab Windows 11 22H2)'; return }
+    foreach ($file in $files) {
+        try { $bytes = Read-B3nFileBytes -Path $file }
+        catch { Add-B3nCheckNote "$($file): $($_.Exception.Message)" -Partial; continue }
+        $enc = if ($bytes.Length -ge 2 -and ($bytes[1] -eq 0 -or ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE))) { [Text.Encoding]::Unicode } else { [Text.Encoding]::Default }
+        foreach ($line in ($enc.GetString($bytes).TrimStart([char]0xFEFF) -split "`r?`n")) {
+            $e = ConvertFrom-B3nPcaLine $line
+            if (-not $e) { continue }
+            $leaf = Get-B3nLeafName $e.Path
+            New-B3nArtifact -Check 'PCA' -Category Execution -ExecEvidence $(if ($e.Launch) { 'Strong' } else { 'Medium' }) `
+                -Title "PCA: $leaf" -Name $leaf -Time $e.TimeUtc -TimeKind $(if ($e.Launch) { 'Letzter Start' } else { 'PCA-Ereignis zur Ausfuehrung' }) `
+                -Path $e.Path -Location $file -FileInfo (Get-B3nFileInfoIfRelevant $e.Path)
+        }
+    }
+}
+
 function Get-B3nBam {
     $devMap = Get-B3nDeviceMap
     $found = $false

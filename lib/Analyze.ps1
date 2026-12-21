@@ -127,6 +127,10 @@ $script:B3nFlagRules = @{
     UacNoPrompt                   = @(30, 'UAC erhoeht ohne Rueckfrage')
     LocalAccountTokenFilter       = @(30, 'Remote-UAC-Filter fuer lokale Konten aus (Lateral Movement)')
     WDigestEnabled                = @(60, 'WDigest-Klartextkennwoerter aktiviert (Credential Theft)')
+    # Fernwartung
+    RemoteIncoming                = @(15, 'Eingehende Fernwartungsverbindung')
+    RemoteRejected                = @(5, 'Abgelehnte Fernwartungsanfrage')
+    RemoteOutgoing                = @(0, 'Ausgehende Fernwartungsverbindung')
     # Ereignisse
     ServiceInstalledEvent         = @(20, 'Dienst wurde installiert')
     TaskCreatedEvent              = @(20, 'Geplante Aufgabe wurde angelegt')
@@ -156,6 +160,15 @@ $script:B3nCompromiseFlags = @(
     'ComHijackShadowsHKLM', 'SilentProcessExitMonitor', 'WinlogonShellModified', 'WinlogonUserinitModified', 'OfficeTestKey', 'HostsSecurityDomain',
     'PsDowngrade', 'DefenderActionFailed', 'SensitiveLoadPoint', 'AppCertDll', 'IFEOVerifierDll', 'AdsExecutable', 'ProxyLocal', 'LogonAfterBruteForce')
 $script:B3nScriptExtensions = @('.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.hta', '.bat', '.cmd', '.sct', '.py', '.pyw')
+
+# Fernwartungstools als Daten (config\remote-tools.json), damit AV/AMSI das Skript nicht an den Namen festmacht.
+$script:B3nRemoteTools = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\config\remote-tools.json') -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+
+function Get-B3nRemoteTool {
+    param($Artifact)
+    $fields = @($Artifact.Path, $Artifact.Name, $(if ($Artifact.FileInfo) { $Artifact.FileInfo.Path })) | Where-Object { $_ }
+    foreach ($t in $script:B3nRemoteTools) { foreach ($f in $fields) { if (([string]$f).Trim('"') -match $t.Regex) { return $t.Name } } }
+}
 
 # ------------------------------------------------------------------------------------------- Allowlist
 
@@ -277,6 +290,18 @@ function Measure-B3nArtifact {
         if (-not $rule) { $reasons.Add((New-B3nReason 0 "Merkmal $f")); continue }
         if ($f -eq 'SensitiveLoadPoint' -and $isMsSigned) { continue }
         if ($rule[0] -ne 0) { $reasons.Add((New-B3nReason $rule[0] $rule[1])) }
+    }
+
+    if ($cat -ne 'Detection') {
+        $tool = Get-B3nRemoteTool $a
+        if ($tool) {
+            # 15 Punkte: sichtbar auch bei gueltiger Signatur (-10), allein aber nie "Verdaechtig".
+            $reasons.Add((New-B3nReason 15 "Fernwartungstool $tool (wird auch von Angreifern und Betruegern genutzt)" -Kind Indicator))
+            if ($a.Path -and (Get-B3nPathClass $a.Path) -eq 'UserWritable') { $reasons.Add((New-B3nReason 25 'Fernwartungstool liegt in einem benutzerbeschreibbaren Ordner (portabel/ohne Installation)')) }
+        }
+        if (@($a.Flags) -contains 'RemoteIncoming' -and (Test-B3nTimeInRange $a.Time $Ctx.WindowStart $Ctx.WindowEnd)) {
+            $reasons.Add((New-B3nReason 25 'Eingehende Fernwartung im Untersuchungszeitraum'))
+        }
     }
 
     $isLolbin = Test-B3nLolbin $a.Path
@@ -625,6 +650,38 @@ function Import-B3nIocHashes {
     $map
 }
 
+# config\ioc-domains.txt: Domain oder IP je Zeile, optional "WERT;Bezeichnung".
+function Import-B3nIocDomains {
+    param([string]$Path)
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $map }
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        $l = ($line -replace '#.*$', '').Trim()
+        if ($l -match '^([A-Za-z0-9_\-.:]*[.:][A-Za-z0-9_\-.:]*)\s*(?:[;,\t]\s*(.*))?$') { $map[$Matches[1].TrimEnd('.').ToLowerInvariant()] = [string]$Matches[2] }
+        elseif ($l) { Write-B3nLog "IOC-Domainliste: Zeile ignoriert (weder Domain noch IP): $l" WARN }
+    }
+    $map
+}
+
+# Trifft den Wert selbst oder eine uebergeordnete Domain; liefert den Listeneintrag.
+function Find-B3nIocHost {
+    param([string]$Value, [hashtable]$Ioc)
+    $h = $Value.Trim().TrimEnd('.').ToLowerInvariant() -replace '^::ffff:', ''
+    while ($h) {
+        if ($Ioc.ContainsKey($h)) { return $h }
+        if ($h -notmatch '[a-z]' -or $h.Contains(':') -or -not $h.Contains('.')) { return }
+        $h = $h.Substring($h.IndexOf('.') + 1)
+    }
+}
+
+# Rechnernamen und Adressen, die ein Fund nennt.
+function Get-B3nFindingHosts {
+    param($Artifact)
+    $d = $Artifact.Details
+    if ($d) { @($d.QueryName, $d.DestinationHost, $d.DestinationIp) + @(([string]$d.QueryResults) -split ';') | Where-Object { $_ } }
+    foreach ($u in @($Artifact.Urls)) { $uri = $null; if ([Uri]::TryCreate([string]$u, [UriKind]::Absolute, [ref]$uri) -and $uri.DnsSafeHost) { $uri.DnsSafeHost } }
+}
+
 # YARA-Ausgabe ("Regel Pfad" je Zeile) -> @{ pfad(lower) = @(Regeln) }. Ein Aufruf fuer alle Dateien (--scan-list).
 function ConvertFrom-B3nYaraOutput {
     param([string[]]$Lines)
@@ -829,7 +886,8 @@ function Get-B3nIocs {
 }
 
 function Invoke-B3nAnalysis {
-    param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara)
+    param([Parameter(Mandatory)]$Collection, $Allowlist, [hashtable]$VirusTotal, [hashtable]$Yara,
+        [string]$IocDomainFile = (Join-Path $PSScriptRoot '..\config\ioc-domains.txt'))
     if (-not $Allowlist) { $Allowlist = [pscustomobject]@{ TrustedPublishers = @(); Entries = @() } }
     $target = $Collection.Target
     $ctx = [pscustomobject]@{
@@ -841,6 +899,17 @@ function Invoke-B3nAnalysis {
         TargetDirs        = @(@($target.Paths) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetDirectoryName([string]$_) } | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
     }
     $findings = @($Collection.Artifacts | Where-Object { $_ })
+    # DNS-Cache/Verbindungen werden erst bei einem IOC-Treffer zu Funden.
+    $domIoc = Import-B3nIocDomains $IocDomainFile
+    if ($domIoc.Count) {
+        $findings += @(foreach ($n in @($Collection.NetCache | Where-Object { $_ })) {
+                $hit = @($n.Host, $n.Address | Where-Object { $_ } | Where-Object { Find-B3nIocHost $_ $domIoc }) | Select-Object -First 1
+                if (-not $hit) { continue }
+                $what = @($n.Host, $n.Address | Where-Object { $_ }) -join ' -> '
+                New-B3nArtifact -Check 'NetCache' -Category System -Title "$($n.Source): $what" -Name $what -CommandLine $what -Location $n.Source `
+                    -Details @{ DestinationHost = $n.Host; DestinationIp = $n.Address }
+            })
+    }
     Write-B3nLog "Analyse: $($findings.Count) Artefakte werden bewertet"
     foreach ($a in $findings) { Measure-B3nArtifact -Artifact $a -Ctx $ctx }
 
@@ -858,6 +927,19 @@ function Invoke-B3nAnalysis {
             $f.Severity = Get-B3nSeverity $f.Score
         }
         Write-B3nLog "IOC-Abgleich: $($ioc.Count) Hashes geladen, $iocHits Treffer"
+    }
+
+    if ($domIoc.Count) {
+        $domHits = 0
+        foreach ($f in $findings) {
+            $key = @(Get-B3nFindingHosts $f | ForEach-Object { Find-B3nIocHost ([string]$_) $domIoc }) | Select-Object -First 1
+            if (-not $key) { continue }
+            $domHits++
+            $f.Reasons = @($f.Reasons) + @(New-B3nReason 80 "Gegenstelle steht auf der lokalen IOC-Liste: $key$(if ($domIoc[$key]) { " ($($domIoc[$key]))" })")
+            $f.Score = [int]$f.Score + 80
+            $f.Severity = Get-B3nSeverity $f.Score
+        }
+        Write-B3nLog "IOC-Domains: $($domIoc.Count) Eintraege geladen, $domHits Treffer"
     }
 
     # YARA nur auf auffaellige Dateien bzw. Dateien in Benutzer-/Fremdpfaden - ein Vollscan waere zu langsam.
