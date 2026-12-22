@@ -782,7 +782,11 @@ function Get-B3nBrowserDownloads {
                     $rows = [CleanerFish.Native]::SqliteQuery($copy, 'SELECT * FROM downloads')
                     $chains = [CleanerFish.Native]::SqliteQuery($copy, 'SELECT id, chain_index, url FROM downloads_url_chains ORDER BY id, chain_index')
                 }
-                catch { Add-B3nCheckNote "$browser/$($prof.Name): $($_.Exception.Message)"; continue }
+                catch {
+                    # Ohne Download-Tabelle (z. B. Gastprofil) gibt es keine Downloads - keine Luecke in der Abdeckung.
+                    if ($_.Exception.Message -notmatch 'no such table: downloads\b') { Add-B3nCheckNote "$browser/$($prof.Name): $($_.Exception.Message)" }
+                    continue
+                }
                 $urls = @{}
                 foreach ($c in $chains.Rows) {
                     $id = [string]$c['id']
@@ -825,7 +829,10 @@ function Get-B3nBrowserDownloads {
             try {
                 $rows = [CleanerFish.Native]::SqliteQuery($copy, "SELECT p.url AS url, a.content AS dest, a.dateAdded AS added FROM moz_annos a JOIN moz_anno_attributes n ON a.anno_attribute_id = n.id JOIN moz_places p ON a.place_id = p.id WHERE n.name = 'downloads/destinationFileURI'")
             }
-            catch { Add-B3nCheckNote "Firefox/$($prof.Name): $($_.Exception.Message)"; continue }
+            catch {
+                if ($_.Exception.Message -notmatch 'no such table: moz_annos\b') { Add-B3nCheckNote "Firefox/$($prof.Name): $($_.Exception.Message)" }
+                continue
+            }
             foreach ($row in $rows.Rows) {
                 $dest = [string](Get-B3nRowValue $row 'dest')
                 $path = $dest

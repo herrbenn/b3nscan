@@ -478,10 +478,11 @@ function Get-B3nLimitNotes {
         }
         if ($envFacts.LastBootUtc) {
             $alert = Get-B3nFirst $m.AlertTimeUtc $m.WindowStart
+            $since = if ($m.AlertTimeUtc) { 'dem Alarm' } else { 'Beginn des Zeitfensters' }
             if ($alert -and $envFacts.LastBootUtc -gt $alert) {
-                $notes.Add("Neustart nach dem Alarm ($(([datetime]$envFacts.LastBootUtc).ToString('yyyy-MM-dd HH:mm')) UTC): Prozesse, Netzwerkverbindungen und Speicherinhalte aus dem Vorfallszeitraum sind nicht mehr sichtbar.")
+                $notes.Add("Neustart nach $since ($(([datetime]$envFacts.LastBootUtc).ToString('yyyy-MM-dd HH:mm')) UTC): Prozesse, Netzwerkverbindungen und Speicherinhalte aus dem Vorfallszeitraum sind nicht mehr sichtbar.")
             }
-            else { $notes.Add('Seit dem Alarm kein Neustart: Shimcache-Eintraege seit dem letzten Start werden erst beim Herunterfahren in die Registry geschrieben und fehlen deshalb.') }
+            else { $notes.Add("Seit $since kein Neustart: Shimcache-Eintraege seit dem letzten Start werden erst beim Herunterfahren in die Registry geschrieben und fehlen deshalb.") }
         }
     }
     foreach ($c in @($Collection.Coverage | Where-Object { $_ -and $_.Status -in 'Error', 'Partial', 'NotAvailable' })) {

@@ -678,6 +678,25 @@ try {
         $r['d'] -eq 1.5 -and $tbl.Columns.Count -eq 5
     }
 
+    Assert-B3n 'Browser-Downloads: Profil ohne Download-Tabelle ist kein Sammelfehler' {
+        $root = Join-Path $tmp 'brw\User Data\Guest Profile'
+        $null = New-Item -ItemType Directory -Path $root -Force
+        $null = [CleanerFish.Native]::SqliteQueryCreate((Join-Path $root 'History'), 'CREATE TABLE urls(a INTEGER)')
+        function Get-B3nUserProfiles { [pscustomobject]@{ User = 'x'; ProfilePath = (Join-Path $tmp 'brw') } }
+        $script:notes = @()
+        function Add-B3nCheckNote { param($m) $script:notes += $m }
+        $saved = $script:B3nChromiumRoots
+        try { $script:B3nChromiumRoots = @{ Test = 'User Data' }; $found = @(Get-B3nBrowserDownloads) }
+        finally { $script:B3nChromiumRoots = $saved }
+        $found.Count -eq 0 -and $script:notes.Count -eq 0
+    }
+
+    Assert-B3n 'Grenzen: ohne Alarmzeit ist vom Zeitfenster die Rede, nicht vom Alarm' {
+        $col = [pscustomobject]@{ Meta = [pscustomobject]@{ AlertTimeUtc = $null; WindowStart = $now.AddDays(-2) }; Environment = [pscustomobject]@{ LastBootUtc = $now }; Coverage = @() }
+        $text = (Get-B3nLimitNotes -Collection $col) -join ' '
+        $text -match 'Neustart nach Beginn des Zeitfensters' -and $text -notmatch 'dem Alarm'
+    }
+
     # ===================================================================================== Bereinigung (nur eigener Benutzer/TEMP)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $self = [pscustomobject]@{ Sid = $sid; User = $env:USERNAME; ProfilePath = $env:USERPROFILE; Root = $sid; ClassesRoot = "$($sid)_Classes"; HiveFile = $null; ClassesFile = $null; Mode = 'Live'; Note = ''; IsSystem = $false }
